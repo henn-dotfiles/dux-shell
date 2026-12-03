@@ -489,7 +489,13 @@ printf 'uwsm=%s\nelogind=%s\nloginctl=%s\nsystemctl=%s\nusermgr=%s\nhibernate=%s
         if (isBSD)
             return bsdPowerCommand(action);
         const useLoginctl = isElogind || (loginctlCommandAvailable && !systemctlCommandAvailable);
-        return [useLoginctl ? "loginctl" : "systemctl", action];
+        if (useLoginctl)
+            return ["loginctl", action];
+        // A graphical shell needs no tty broadcast ("The system will reboot now!"),
+        // which shows on the console before the shutdown splash.
+        if (action === "reboot" || action === "poweroff" || action === "halt")
+            return ["systemctl", action, "--no-wall"];
+        return ["systemctl", action];
     }
 
     function bsdPowerCommand(action) {
