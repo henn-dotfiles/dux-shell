@@ -19,6 +19,8 @@ const ZhennToplevelWorkspaceManagerV1InterfaceName = "zhenn_toplevel_workspace_m
 type ZhennToplevelWorkspaceManagerV1 struct {
 	client.BaseProxy
 	toplevelDroppedHandler ZhennToplevelWorkspaceManagerV1ToplevelDroppedHandlerFunc
+	moveMotionHandler      ZhennToplevelWorkspaceManagerV1MoveMotionHandlerFunc
+	moveEndedHandler       ZhennToplevelWorkspaceManagerV1MoveEndedHandlerFunc
 }
 
 // NewZhennToplevelWorkspaceManagerV1 :
@@ -67,6 +69,33 @@ func (i *ZhennToplevelWorkspaceManagerV1) MoveToWorkspace(toplevel *ZwlrForeignT
 	return err
 }
 
+// SnapToRegion : tile a toplevel to a region of its output
+//
+// Tile the toplevel to a region of the output it is on, as the
+// SnapToRegion action does: a region from rc.xml by name, or
+// "@snap:x,y,width,height", a region in whole percent of the
+// output's usable area (for example "@snap:0,0,50,100" for the
+// left half). Moving the window out of the region gives it back
+// its size from before. Unknown toplevels or regions, and
+// fullscreen toplevels, are ignored.
+func (i *ZhennToplevelWorkspaceManagerV1) SnapToRegion(toplevel *ZwlrForeignToplevelHandleV1, region string) error {
+	const opcode = 2
+	regionLen := client.PaddedLen(len(region) + 1)
+	_reqBufLen := 8 + 4 + (4 + regionLen)
+	_reqBuf := make([]byte, _reqBufLen)
+	l := 0
+	client.PutUint32(_reqBuf[l:4], i.ID())
+	l += 4
+	client.PutUint32(_reqBuf[l:l+4], uint32(_reqBufLen<<16|opcode&0x0000ffff))
+	l += 4
+	client.PutUint32(_reqBuf[l:l+4], toplevel.ID())
+	l += 4
+	client.PutString(_reqBuf[l:l+(4+regionLen)], region)
+	l += (4 + regionLen)
+	err := i.Context().WriteMsg(_reqBuf, nil)
+	return err
+}
+
 // ZhennToplevelWorkspaceManagerV1ToplevelDroppedEvent : a window move ended over a layer surface
 //
 // Sent when an interactive move of the toplevel ends with the
@@ -83,6 +112,41 @@ type ZhennToplevelWorkspaceManagerV1ToplevelDroppedHandlerFunc func(ZhennTopleve
 // SetToplevelDroppedHandler : sets handler for ZhennToplevelWorkspaceManagerV1ToplevelDroppedEvent
 func (i *ZhennToplevelWorkspaceManagerV1) SetToplevelDroppedHandler(f ZhennToplevelWorkspaceManagerV1ToplevelDroppedHandlerFunc) {
 	i.toplevelDroppedHandler = f
+}
+
+// ZhennToplevelWorkspaceManagerV1MoveMotionEvent : the cursor moved while a toplevel is dragged
+//
+// Sent on cursor motion during an interactive move of the
+// toplevel, for example so a panel can offer snap layouts when the
+// window is held at the top of the screen. x and y are the cursor
+// position in layout coordinates. Only sent if the client has a
+// handle for the toplevel.
+type ZhennToplevelWorkspaceManagerV1MoveMotionEvent struct {
+	Toplevel *ZwlrForeignToplevelHandleV1
+	X        int32
+	Y        int32
+}
+type ZhennToplevelWorkspaceManagerV1MoveMotionHandlerFunc func(ZhennToplevelWorkspaceManagerV1MoveMotionEvent)
+
+// SetMoveMotionHandler : sets handler for ZhennToplevelWorkspaceManagerV1MoveMotionEvent
+func (i *ZhennToplevelWorkspaceManagerV1) SetMoveMotionHandler(f ZhennToplevelWorkspaceManagerV1MoveMotionHandlerFunc) {
+	i.moveMotionHandler = f
+}
+
+// ZhennToplevelWorkspaceManagerV1MoveEndedEvent : an interactive move ended
+//
+// Sent when an interactive move ends, after toplevel_dropped and
+// after the compositor's own edge or region snapping. x and y are
+// the cursor position in layout coordinates.
+type ZhennToplevelWorkspaceManagerV1MoveEndedEvent struct {
+	X int32
+	Y int32
+}
+type ZhennToplevelWorkspaceManagerV1MoveEndedHandlerFunc func(ZhennToplevelWorkspaceManagerV1MoveEndedEvent)
+
+// SetMoveEndedHandler : sets handler for ZhennToplevelWorkspaceManagerV1MoveEndedEvent
+func (i *ZhennToplevelWorkspaceManagerV1) SetMoveEndedHandler(f ZhennToplevelWorkspaceManagerV1MoveEndedHandlerFunc) {
+	i.moveEndedHandler = f
 }
 
 func (i *ZhennToplevelWorkspaceManagerV1) Dispatch(opcode uint32, fd int, data []byte) {
@@ -108,5 +172,38 @@ func (i *ZhennToplevelWorkspaceManagerV1) Dispatch(opcode uint32, fd int, data [
 		l += 4
 
 		i.toplevelDroppedHandler(e)
+	case 1:
+		if i.moveMotionHandler == nil {
+			return
+		}
+		var e ZhennToplevelWorkspaceManagerV1MoveMotionEvent
+		l := 0
+		toplevelID := client.Uint32(data[l : l+4])
+		if toplevel, ok := i.Context().GetProxy(toplevelID).(*ZwlrForeignToplevelHandleV1); ok && !toplevel.IsZombie() {
+			e.Toplevel = toplevel
+		} else if toplevelID != 0 {
+			toplevel := &ZwlrForeignToplevelHandleV1{}
+			i.Context().RegisterWithID(toplevel, toplevelID)
+			e.Toplevel = toplevel
+		}
+		l += 4
+		e.X = int32(client.Uint32(data[l : l+4]))
+		l += 4
+		e.Y = int32(client.Uint32(data[l : l+4]))
+		l += 4
+
+		i.moveMotionHandler(e)
+	case 2:
+		if i.moveEndedHandler == nil {
+			return
+		}
+		var e ZhennToplevelWorkspaceManagerV1MoveEndedEvent
+		l := 0
+		e.X = int32(client.Uint32(data[l : l+4]))
+		l += 4
+		e.Y = int32(client.Uint32(data[l : l+4]))
+		l += 4
+
+		i.moveEndedHandler(e)
 	}
 }

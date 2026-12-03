@@ -11,7 +11,7 @@
     workspaces are named as in ext-workspace-v1.
   </description>
 
-  <interface name="zhenn_toplevel_workspace_manager_v1" version="1">
+  <interface name="zhenn_toplevel_workspace_manager_v1" version="3">
     <request name="destroy" type="destructor"/>
 
     <request name="move_to_workspace">
@@ -33,6 +33,43 @@
         client has a handle for the toplevel.
       </description>
       <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </event>
+
+    <request name="snap_to_region" since="2">
+      <description summary="tile a toplevel to a region of its output">
+        Tile the toplevel to a region of the output it is on, as the
+        SnapToRegion action does: a region from rc.xml by name, or
+        "@snap:x,y,width,height", a region in whole percent of the
+        output's usable area (for example "@snap:0,0,50,100" for the
+        left half). Moving the window out of the region gives it back
+        its size from before. Unknown toplevels or regions, and
+        fullscreen toplevels, are ignored.
+      </description>
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1"/>
+      <arg name="region" type="string"/>
+    </request>
+
+    <event name="move_motion" since="3">
+      <description summary="the cursor moved while a toplevel is dragged">
+        Sent on cursor motion during an interactive move of the
+        toplevel, for example so a panel can offer snap layouts when the
+        window is held at the top of the screen. x and y are the cursor
+        position in layout coordinates. Only sent if the client has a
+        handle for the toplevel.
+      </description>
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </event>
+
+    <event name="move_ended" since="3">
+      <description summary="an interactive move ended">
+        Sent when an interactive move ends, after toplevel_dropped and
+        after the compositor's own edge or region snapping. x and y are
+        the cursor position in layout coordinates.
+      </description>
       <arg name="x" type="int"/>
       <arg name="y" type="int"/>
     </event>

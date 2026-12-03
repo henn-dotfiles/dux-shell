@@ -15,7 +15,7 @@ func HandleRequest(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
 	var err error
 	switch req.Method {
 	case "toplevelws.supported":
-		conn.Respond(req.ID, map[string]bool{"supported": m.Available()})
+		conn.Respond(req.ID, map[string]bool{"supported": m.Available(), "snap": m.CanSnap(), "drag": m.CanTrack()})
 		return
 	case "toplevelws.move":
 		appID, _ := req.Get[string]("appId")
@@ -23,6 +23,12 @@ func HandleRequest(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
 		index, _ := req.Get[float64]("index")
 		workspace, _ := req.Get[string]("workspace")
 		err = m.Move(appID, title, int(index), workspace)
+	case "toplevelws.snap":
+		appID, _ := req.Get[string]("appId")
+		title, _ := req.Get[string]("title")
+		index, _ := req.Get[float64]("index")
+		region, _ := req.Get[string]("region")
+		err = m.Snap(appID, title, int(index), region)
 	case "toplevelws.moveDropped":
 		id, _ := req.Get[float64]("id")
 		workspace, _ := req.Get[string]("workspace")
