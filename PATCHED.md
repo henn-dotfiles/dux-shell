@@ -11,6 +11,7 @@ and `henn/main` merges all of them on top of the upstream release.
 | `henn/workspace-add-remove` | Add and delete workspaces from the workspace switcher |
 | `henn/workspace-window-drop` | Drop app icons or windows on a workspace button to move them there |
 | `henn/no-wall` | Reboot and power off without the "Broadcast message" wall text |
+| `henn/snap-layouts` | Let plugins tile windows to labwc regions (snap layouts) |
 
 ## henn/osd-volume-at-limit
 
@@ -90,11 +91,16 @@ git rebase --onto <new-tag> v2.1.0 henn/labwc-current-workspace
 git rebase --onto <new-tag> v2.1.0 henn/workspace-add-remove
 # stacked: <old-add-remove> is henn/workspace-add-remove before the rebase above
 git rebase --onto henn/workspace-add-remove <old-add-remove> henn/workspace-window-drop
+git rebase --onto <new-tag> v2.1.0 henn/no-wall
+# stacked on the old henn/main (needs workspace-window-drop's protocol)
+git rebase --onto henn/workspace-window-drop <old-main> henn/snap-layouts
 git checkout -B henn/main <new-tag>
 git merge --no-ff henn/osd-volume-at-limit
 git merge --no-ff henn/labwc-current-workspace
 git merge --no-ff henn/workspace-add-remove
 git merge --no-ff henn/workspace-window-drop
+git merge --no-ff henn/no-wall
+git merge --no-ff henn/snap-layouts
 ```
 
 Then add this file back to `henn/main`.
@@ -107,3 +113,16 @@ the shell exiting and the shutdown splash. They also re-enable logind's wall
 messages through `SetWallMessage`, so `WallMessages=no` in logind.conf cannot
 stop it. The patch makes `SessionService.powerManagerCommand()` pass
 `--no-wall` for reboot, poweroff and halt. The loginctl path is unchanged.
+
+## henn/snap-layouts
+
+`ToplevelWorkspaceService.snapToplevel(toplevel, region)` tiles a window to
+a labwc region through version 2 of zhenn_toplevel_workspace_manager_v1
+(labwc `henn/snap-layouts`). The region is an rc.xml region name or
+`@snap:x,y,width,height` in percent of the usable area.
+`snapSupported` is true only when the compositor offers version 2.
+With version 3, `toplevelMoved` and `toplevelMoveEnded` follow window
+drags (`dragSupported`), so the picker can open at the top of the screen. The
+server method is `toplevelws.snap`. The Window Snap plugin
+(`~/dotfiles/.config/dms/plugins/windowSnap`) uses it for Windows 11 style
+snap layouts and Snap Assist.
