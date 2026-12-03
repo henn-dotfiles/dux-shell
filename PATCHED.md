@@ -10,6 +10,7 @@ and `henn/main` merges all of them on top of the upstream release.
 | `henn/labwc-current-workspace` | Current-workspace window filter on labwc |
 | `henn/workspace-add-remove` | Add and delete workspaces from the workspace switcher |
 | `henn/workspace-window-drop` | Drop app icons or windows on a workspace button to move them there |
+| `henn/no-wall` | Reboot and power off without the "Broadcast message" wall text |
 
 ## henn/osd-volume-at-limit
 
@@ -97,3 +98,12 @@ git merge --no-ff henn/workspace-window-drop
 ```
 
 Then add this file back to `henn/main`.
+
+## henn/no-wall
+
+`systemctl reboot` and `systemctl poweroff` send a wall message ("The system
+will reboot now!") to every tty, and it appears on the text console between
+the shell exiting and the shutdown splash. They also re-enable logind's wall
+messages through `SetWallMessage`, so `WallMessages=no` in logind.conf cannot
+stop it. The patch makes `SessionService.powerManagerCommand()` pass
+`--no-wall` for reboot, poweroff and halt. The loginctl path is unchanged.
