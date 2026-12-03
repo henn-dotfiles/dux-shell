@@ -96,7 +96,28 @@ Item {
         }
 
         SettingsDeferred {
-            when: DisplayConfigState.hasOutputBackend
+            when: DisplayConfigState.hasOutputBackend && DisplayConfigState.scriptLayouts
+
+            SettingsCard {
+                width: parent.width
+                iconName: "screen_share"
+                title: I18n.tr("Mode", "card title for extend, mirror, laptop only or external only")
+
+                SettingsButtonGroupRow {
+                    text: I18n.tr("Displays")
+                    description: DisplayConfigState.displayMode === "none" ? I18n.tr("No external display connected") : I18n.tr("Layouts are saved per set of displays and restored when they connect")
+                    enabled: DisplayConfigState.displayMode !== "none" && !DisplayConfigState.hasPendingChanges
+                    model: [I18n.tr("Extend"), I18n.tr("Mirror"), I18n.tr("Laptop only"), I18n.tr("External only")]
+                    values: ["extend", "mirror", "internal", "external"]
+                    value: DisplayConfigState.displayMode
+                    fallbackValue: "extend"
+                    onValueSelected: value => DisplayConfigState.setDisplayMode(value)
+                }
+            }
+        }
+
+        SettingsDeferred {
+            when: DisplayConfigState.hasOutputBackend && !DisplayConfigState.scriptLayouts
 
             SettingsCard {
                 width: parent.width
