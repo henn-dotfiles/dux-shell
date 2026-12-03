@@ -7,21 +7,31 @@
 // title and position among windows with the same app id and title, since
 // both lists are in creation order. Window drops reported by the
 // compositor are forwarded to the shell, which answers with the workspace
-// under the cursor.
+// under the cursor. Version 2 of the protocol also tiles windows to
+// regions, for the snap layouts picker, and version 3 reports the cursor
+// while a window is dragged, so the picker can open at the top of the
+// screen.
 package toplevelws
 
 import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	wlclient "github.com/duxlabs-dev/dux-go/wayland/client"
 	"github.com/duxlabs-dev/dux-shell/core/internal/log"
 	tw "github.com/duxlabs-dev/dux-shell/core/internal/proto/toplevel_workspace"
 )
 
-// DropEvent is sent to subscribers when a window drag ends over a panel.
+// Motion events are forwarded at most this often
+const motionInterval = 30 * time.Millisecond
+
+// DropEvent is sent to subscribers when a window drag ends over a panel
+// (Type ""), on cursor motion while a window is dragged (Type "move") and
+// when the drag ends (Type "moveEnd", without window).
 type DropEvent struct {
+	Type  string `json:"type,omitempty"`
 	ID    uint64 `json:"id"`
 	X     int32  `json:"x"`
 	Y     int32  `json:"y"`
@@ -47,7 +57,11 @@ type Manager struct {
 	drops     map[uint64]*toplevel
 	manager   *tw.ZhennToplevelWorkspaceManagerV1
 	available atomic.Bool
+	canSnap   atomic.Bool
+	canTrack  atomic.Bool
 	nextDrop  uint64
+	// When the last motion event was forwarded
+	lastMotion time.Time
 
 	subscribers sync.Map // id -> chan DropEvent
 }
@@ -76,7 +90,15 @@ func NewManager(display *wlclient.Display, poster Poster) (*Manager, error) {
 			hm.SetToplevelDroppedHandler(func(ev tw.ZhennToplevelWorkspaceManagerV1ToplevelDroppedEvent) {
 				m.handleDrop(ev)
 			})
-			if err := registry.Bind(e.Name, e.Interface, 1, hm); err != nil {
+			hm.SetMoveMotionHandler(func(ev tw.ZhennToplevelWorkspaceManagerV1MoveMotionEvent) {
+				m.handleMotion(ev)
+			})
+			hm.SetMoveEndedHandler(func(ev tw.ZhennToplevelWorkspaceManagerV1MoveEndedEvent) {
+				m.lastMotion = time.Time{}
+				m.broadcast(DropEvent{Type: "moveEnd", X: ev.X, Y: ev.Y})
+			})
+			version := min(e.Version, 3)
+			if err := registry.Bind(e.Name, e.Interface, version, hm); err != nil {
 				log.Errorf("ToplevelWorkspace: bind %s: %v", e.Interface, err)
 				return
 			}
@@ -84,6 +106,8 @@ func NewManager(display *wlclient.Display, poster Poster) (*Manager, error) {
 			m.manager = hm
 			m.mu.Unlock()
 			m.available.Store(true)
+			m.canSnap.Store(version >= 2)
+			m.canTrack.Store(version >= 3)
 			log.Info("ToplevelWorkspace: compositor supports moving windows to workspaces")
 		}
 	})
@@ -91,6 +115,12 @@ func NewManager(display *wlclient.Display, poster Poster) (*Manager, error) {
 }
 
 func (m *Manager) Available() bool { return m.available.Load() }
+
+// CanTrack reports whether window drags are reported ("move" events).
+func (m *Manager) CanTrack() bool { return m.canTrack.Load() }
+
+// CanSnap reports whether the compositor can tile windows to regions.
+func (m *Manager) CanSnap() bool { return m.canSnap.Load() }
 
 func (m *Manager) addToplevel(handle *tw.ZwlrForeignToplevelHandleV1) {
 	t := &toplevel{handle: handle}
@@ -145,7 +175,32 @@ func (m *Manager) handleDrop(ev tw.ZhennToplevelWorkspaceManagerV1ToplevelDroppe
 	m.drops[id] = t
 	event := DropEvent{ID: id, X: ev.X, Y: ev.Y, AppID: t.appID, Title: t.title}
 	m.mu.Unlock()
+	m.broadcast(event)
+}
 
+// handleMotion runs on the Wayland goroutine, like the move end handler,
+// so lastMotion needs no lock.
+func (m *Manager) handleMotion(ev tw.ZhennToplevelWorkspaceManagerV1MoveMotionEvent) {
+	now := time.Now()
+	if now.Sub(m.lastMotion) < motionInterval {
+		return
+	}
+	m.lastMotion = now
+	m.mu.Lock()
+	var event *DropEvent
+	for _, t := range m.toplevels {
+		if t.handle == ev.Toplevel {
+			event = &DropEvent{Type: "move", X: ev.X, Y: ev.Y, AppID: t.appID, Title: t.title}
+			break
+		}
+	}
+	m.mu.Unlock()
+	if event != nil {
+		m.broadcast(*event)
+	}
+}
+
+func (m *Manager) broadcast(event DropEvent) {
 	m.subscribers.Range(func(_, v any) bool {
 		select {
 		case v.(chan DropEvent) <- event:
@@ -170,25 +225,51 @@ func (m *Manager) send(t *toplevel, workspace string) error {
 	return nil
 }
 
-// Move moves the index-th window (0-based, in creation order) with the
-// given app id and title to the workspace.
-func (m *Manager) Move(appID, title string, index int, workspace string) error {
+// find returns the index-th window (0-based, in creation order) with the
+// given app id and title.
+func (m *Manager) find(appID, title string, index int) (*toplevel, error) {
 	m.mu.Lock()
-	var target *toplevel
+	defer m.mu.Unlock()
 	n := 0
 	for _, t := range m.toplevels {
 		if t.appID != appID || t.title != title {
 			continue
 		}
 		if n == index {
-			target = t
-			break
+			return t, nil
 		}
 		n++
 	}
+	return nil, fmt.Errorf("no window %q (%q) #%d", appID, title, index)
+}
+
+// Snap tiles the index-th window with the given app id and title to a
+// region: an rc.xml region name or "@snap:x,y,width,height" in percent.
+func (m *Manager) Snap(appID, title string, index int, region string) error {
+	if !m.CanSnap() {
+		return fmt.Errorf("compositor cannot snap windows to regions")
+	}
+	t, err := m.find(appID, title, index)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	hm := m.manager
 	m.mu.Unlock()
-	if target == nil {
-		return fmt.Errorf("no window %q (%q) #%d", appID, title, index)
+	m.poster.Post(func() {
+		if err := hm.SnapToRegion(t.handle, region); err != nil {
+			log.Warnf("ToplevelWorkspace: snap_to_region: %v", err)
+		}
+	})
+	return nil
+}
+
+// Move moves the index-th window (0-based, in creation order) with the
+// given app id and title to the workspace.
+func (m *Manager) Move(appID, title string, index int, workspace string) error {
+	target, err := m.find(appID, title, index)
+	if err != nil {
+		return err
 	}
 	return m.send(target, workspace)
 }
