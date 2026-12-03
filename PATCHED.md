@@ -12,6 +12,7 @@ and `henn/main` merges all of them on top of the upstream release.
 | `henn/workspace-window-drop` | Drop app icons or windows on a workspace button to move them there |
 | `henn/no-wall` | Reboot and power off without the "Broadcast message" wall text |
 | `henn/snap-layouts` | Let plugins tile windows to labwc regions (snap layouts) |
+| `henn/display-mode` | Settings > Display on labwc saves and reverts through the `display-mode` script, with extend/mirror/laptop/external modes |
 
 ## henn/osd-volume-at-limit
 
@@ -94,6 +95,7 @@ git rebase --onto henn/workspace-add-remove <old-add-remove> henn/workspace-wind
 git rebase --onto <new-tag> v2.1.0 henn/no-wall
 # stacked on the old henn/main (needs workspace-window-drop's protocol)
 git rebase --onto henn/workspace-window-drop <old-main> henn/snap-layouts
+git rebase --onto <new-tag> v2.1.0 henn/display-mode
 git checkout -B henn/main <new-tag>
 git merge --no-ff henn/osd-volume-at-limit
 git merge --no-ff henn/labwc-current-workspace
@@ -101,6 +103,7 @@ git merge --no-ff henn/workspace-add-remove
 git merge --no-ff henn/workspace-window-drop
 git merge --no-ff henn/no-wall
 git merge --no-ff henn/snap-layouts
+git merge --no-ff henn/display-mode
 ```
 
 Then add this file back to `henn/main`.
@@ -126,3 +129,15 @@ drags (`dragSupported`), so the picker can open at the top of the screen. The
 server method is `toplevelws.snap`. The Window Snap plugin
 (`~/dotfiles/.config/dms/plugins/windowSnap`) uses it for Windows 11 style
 snap layouts and Snap Assist.
+
+## henn/display-mode
+
+On labwc, when `~/.local/bin/display-mode` (from the dotfiles) is executable,
+Settings > Display hands layouts to it. Apply runs `display-mode arm` first,
+which snapshots the live layout and reverts it after 15 seconds on its own, so
+a black screen recovers even if the shell dies. Confirm runs `display-mode
+confirm`, which saves the layout per set of connected monitors; Revert runs
+`display-mode revert`. The script restores the saved layout at login (labwc
+autostart) and the shell asks it to on hotplug. DMS display profiles are hidden
+and not auto-applied on labwc then. A Mode card switches between extend,
+mirror, laptop only and external only. Other compositors are unchanged.
