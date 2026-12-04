@@ -16,6 +16,7 @@ import (
 	serverDrives "github.com/duxlabs-dev/dux-shell/core/internal/server/drives"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/evdev"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/fcitx5"
+	"github.com/duxlabs-dev/dux-shell/core/internal/server/filechooser"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/freedesktop"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/globalshortcuts"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/location"
@@ -174,6 +175,14 @@ func newRequestMux(readiness *systemd.Readiness) *ipc.Mux {
 	})
 	mux.HandlePrefix("browser.", appPickerHandler)
 	mux.HandlePrefix("apppicker.", appPickerHandler)
+
+	mux.HandlePrefix("filechooser.", requestHandler(func(conn *ipc.ConnWriter, req ipc.Request) {
+		if fileChooserManager == nil {
+			conn.RespondError(req.ID, "filechooser manager not initialized")
+			return
+		}
+		filechooser.HandleRequest(conn, req, fileChooserManager)
+	}))
 
 	mux.HandlePrefix("cups.", requestHandler(func(conn *ipc.ConnWriter, req ipc.Request) {
 		mgr, err := ensureCupsManager()

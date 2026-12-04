@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import qs.Common
 import qs.Modals
+import qs.Modals.FileBrowser
 import qs.Modules
 import qs.Modules.Dock
 import qs.Modules.Lock
@@ -849,6 +850,8 @@ Item {
             PopoutService.notificationModal = notificationModal;
         }
     }
+
+    PortalFileChooser {}
 
     LazyLoader {
         id: browserPickerModalLoader
