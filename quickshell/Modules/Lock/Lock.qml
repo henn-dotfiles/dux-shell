@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import qs.Common
 import qs.DCommon.Session
 import qs.Services
+import qs.DCommon.Session
 
 Scope {
     id: root
@@ -16,6 +17,15 @@ Scope {
     property string sharedPasswordBuffer: ""
     property bool inputRevealed: false
     property bool shouldLock: false
+    property bool unlockFading: false
+    property bool unlockCurtain: false
+    property bool unlockCurtainInstant: false
+    property real unlockCurtainOpacity: 1
+    // Deliberately slower than LockMetrics.effectsDuration: the unlock reads as
+    // fade out, hold on black, fade in.
+    readonly property int unlockFadeDuration: LockMetrics.effectsDuration > 0 ? 220 : 0
+    readonly property int unlockHoldDuration: LockMetrics.effectsDuration > 0 ? 280 : 0
+    readonly property int unlockRevealDuration: LockMetrics.effectsDuration > 0 ? 380 : 0
 
     onSharedPasswordBufferChanged: {
         if (!powerOffFadeTimer.running)
@@ -25,6 +35,15 @@ Scope {
 
     onShouldLockChanged: {
         inputRevealed = false;
+        // Clear a stale fade before a new surface maps, never on unlock: the
+        // surface is torn down in the same frame and would flash at opacity 1.
+        if (shouldLock) {
+            unlockFading = false;
+            unlockFadeTimer.stop();
+            unlockHoldTimer.stop();
+            unlockRevealTimer.stop();
+            unlockCurtain = false;
+        }
         IdleService.isShellLocked = shouldLock;
     }
 
@@ -187,6 +206,25 @@ Scope {
         lock();
     }
 
+    // Fade the lock content out, then drop the surface. The desktop itself
+    // still appears in one frame: labwc paints black behind the lock surface.
+    function beginUnlock() {
+        if (!shouldLock || unlockFading)
+            return;
+        if (unlockFadeDuration <= 0) {
+            unlock();
+            return;
+        }
+        unlockFading = true;
+        // Mapped while still locked: labwc raises session_lock_tree above the
+        // overlay layer (output.c), so the curtain only shows once the lock
+        // surface is gone - which is what keeps the reveal from flashing.
+        unlockCurtainInstant = true;
+        unlockCurtainOpacity = 1;
+        unlockCurtain = true;
+        unlockFadeTimer.restart();
+    }
+
     function unlock() {
         if (!shouldLock)
             return;
@@ -276,7 +314,7 @@ Scope {
         id: sharedPam
         lockSecured: root.shouldLock && sessionLock.secure
         buffer: root.sharedPasswordBuffer
-        onUnlockRequested: root.unlock()
+        onUnlockRequested: root.beginUnlock()
     }
 
     WlSessionLock {
@@ -325,7 +363,8 @@ Scope {
                 onInputRevealRequested: revealed => root.inputRevealed = revealed
                 screenName: lockSurface.currentScreenName
                 isLocked: shouldLock
-                onUnlockRequested: root.unlock()
+                fadingOut: root.unlockFading
+                onUnlockRequested: root.beginUnlock()
                 onPasswordChanged: newPassword => {
                     root.sharedPasswordBuffer = newPassword;
                 }
@@ -406,6 +445,45 @@ Scope {
         }
     }
 
+    Variants {
+        model: root.unlockCurtain ? Quickshell.screens : []
+
+        PanelWindow {
+            required property var modelData
+
+            screen: modelData
+            color: "transparent"
+            // Input must reach the desktop underneath while the curtain fades.
+            mask: Region {}
+
+            WlrLayershell.layer: WlrLayershell.Overlay
+            WlrLayershell.namespace: "dms:unlock-curtain"
+            WlrLayershell.exclusiveZone: -1
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+            anchors {
+                left: true
+                right: true
+                top: true
+                bottom: true
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                color: "black"
+                opacity: root.unlockCurtainOpacity
+
+                Behavior on opacity {
+                    enabled: !root.unlockCurtainInstant
+                    NumberAnimation {
+                        duration: root.unlockRevealDuration
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
+        }
+    }
+
     LockScreenDemo {
         id: demoWindow
     }
@@ -477,6 +555,34 @@ Scope {
                 return;
             root.cancelPowerOffFade();
         }
+    }
+
+    Timer {
+        id: unlockFadeTimer
+        interval: root.unlockFadeDuration
+        repeat: false
+        onTriggered: {
+            root.unlock();
+            unlockHoldTimer.restart();
+        }
+    }
+
+    Timer {
+        id: unlockHoldTimer
+        interval: root.unlockHoldDuration
+        repeat: false
+        onTriggered: {
+            root.unlockCurtainInstant = false;
+            root.unlockCurtainOpacity = 0;
+            unlockRevealTimer.restart();
+        }
+    }
+
+    Timer {
+        id: unlockRevealTimer
+        interval: root.unlockRevealDuration
+        repeat: false
+        onTriggered: root.unlockCurtain = false
     }
 
     Timer {
