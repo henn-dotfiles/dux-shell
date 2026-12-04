@@ -73,6 +73,7 @@ Singleton {
     signal wallpaperCycleUpdate(var data)
     signal openUrlRequested(string url)
     signal appPickerRequested(var data)
+    signal fileChooserRequested(var data)
     signal screensaverStateUpdate(var data)
     signal freedesktopStateUpdate(var data)
     signal clipboardStateUpdate(var data)
@@ -92,7 +93,7 @@ Singleton {
     property bool screensaverInhibited: false
     property var screensaverInhibitors: []
 
-    property var activeSubscriptions: ["network", "network.credentials", "loginctl", "freedesktop", "freedesktop.screensaver", "gamma", "wallpaper", "bluetooth", "bluetooth.pairing", "brightness", "wlroutput", "evdev", "rfkill", "browser", "dbus", "globalshortcuts", "toplevelws"]
+    property var activeSubscriptions: ["network", "network.credentials", "loginctl", "freedesktop", "freedesktop.screensaver", "gamma", "wallpaper", "bluetooth", "bluetooth.pairing", "brightness", "wlroutput", "evdev", "rfkill", "browser", "dbus", "globalshortcuts", "toplevelws", "filechooser"]
     property var connectionCapabilities: null
 
     Component.onCompleted: {
@@ -365,6 +366,8 @@ Singleton {
             } else if (data.url) {
                 openUrlRequested(data.url);
             }
+        } else if (service === "filechooser.request") {
+            fileChooserRequested(data);
         } else if (service === "freedesktop.screensaver") {
             screensaverInhibited = data.inhibited || false;
             screensaverInhibitors = data.inhibitors || [];

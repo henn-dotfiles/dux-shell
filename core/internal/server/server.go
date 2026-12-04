@@ -23,6 +23,7 @@ import (
 	serverDbus "github.com/duxlabs-dev/dux-shell/core/internal/server/dbus"
 	serverDgop "github.com/duxlabs-dev/dux-shell/core/internal/server/dgop"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/evdev"
+	"github.com/duxlabs-dev/dux-shell/core/internal/server/filechooser"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/freedesktop"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/globalshortcuts"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/location"
@@ -72,6 +73,7 @@ var freedesktopManager *freedesktop.Manager
 var waylandManager *wayland.Manager
 var bluezManager *bluez.Manager
 var appPickerManager *apppicker.Manager
+var fileChooserManager *filechooser.Manager
 var cupsManager *cups.Manager
 var tailscaleManager *tailscale.Manager
 var brightnessManager *brightness.Manager
@@ -193,6 +195,16 @@ func InitializeBluezManager() error {
 	bluezManager = manager
 
 	log.Info("Bluez manager initialized")
+	return nil
+}
+
+func InitializeFileChooserManager() error {
+	manager, err := filechooser.NewManager()
+	if err != nil {
+		return err
+	}
+	fileChooserManager = manager
+	log.Info("FileChooser portal manager initialized")
 	return nil
 }
 
@@ -754,6 +766,15 @@ func handleSubscribe(ctx context.Context, conn *ipc.ConnWriter, req ipc.Request)
 		}, nil)
 	}
 
+	if shouldSubscribe("filechooser") && fileChooserManager != nil {
+		mgr := fileChooserManager
+		id := clientID + "-filechooser"
+		source := mgr.Subscribe(id)
+		forwardSubscription(&wg, eventChan, stopChan, "filechooser.request", source, func() {
+			mgr.Unsubscribe(id)
+		}, nil)
+	}
+
 	if shouldSubscribe("cups") {
 		subscribeCups(&wg, eventChan, stopChan, clientID)
 	}
@@ -953,6 +974,9 @@ func cleanupManagers() {
 	}
 	if appPickerManager != nil {
 		appPickerManager.Close()
+	}
+	if fileChooserManager != nil {
+		fileChooserManager.Close()
 	}
 	cupsMu.Lock()
 	if cupsManager != nil {
@@ -1446,6 +1470,10 @@ func (s *Server) Serve(printDocs bool) error {
 
 	if err := InitializeAppPickerManager(); err != nil {
 		log.Debugf("AppPicker manager unavailable: %v", err)
+	}
+
+	if err := InitializeFileChooserManager(); err != nil {
+		log.Warnf("FileChooser portal unavailable: %v", err)
 	}
 
 	InitializeFilesService()
