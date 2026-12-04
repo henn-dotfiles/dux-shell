@@ -71,6 +71,10 @@ ShellRoot {
         }
     }
 
+    StartupFade {
+        shellReady: entrypoint.shellReady
+    }
+
     Loader {
         id: shellCoreLoader
         asynchronous: true
