@@ -15,6 +15,7 @@ and `henn/main` merges all of them on top of the upstream release.
 | `henn/display-mode` | Settings > Display on labwc saves and reverts through the `display-mode` script, with extend/mirror/laptop/external modes |
 | `henn/portal-filechooser` | Apps' file dialogs (xdg-desktop-portal FileChooser) use the DMS file browser, which gains a maximize toggle |
 | `henn/lock-transition` | The lock screen fades in, and on unlock fades out through a short hold on black |
+| `henn/session-fade-in` | The desktop fades in from black at the first shell start of a login session |
 
 ## henn/osd-volume-at-limit
 
@@ -178,3 +179,14 @@ Unlocks that are not a local PAM success - IPC, logind, `forceReset` - stay
 instant, and `reduceMotion` skips the sequence. The durations are the
 `unlock*Duration` properties at the top of `Lock.qml` and
 `LockSurface.fadeDuration`.
+
+## henn/session-fade-in
+
+The greeter hands the screen over black, and then every shell window - the
+wallpaper, the bar, the dock - appeared in a single frame. `StartupFade` keeps
+a click-through black layer-shell window (`dms:startup-curtain`) over each
+screen from the shell's start until `shellReady`, then fades it out.
+
+A marker in `XDG_RUNTIME_DIR` limits this to one fade per login session, so a
+`dms restart` or a hot reload never blacks out a desktop that is already in
+use, and an 8 s fallback drops the curtain if `shellReady` never arrives.
