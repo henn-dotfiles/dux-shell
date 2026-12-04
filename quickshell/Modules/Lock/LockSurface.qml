@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell.Wayland
 import qs.Common
 import qs.Modules.ScreenCorners
+import qs.DCommon.Session
 
 FocusScope {
     id: root
@@ -16,6 +17,11 @@ FocusScope {
     signal inputRevealRequested(bool revealed)
 
     required property bool isLocked
+    property bool fadingOut: false
+    property bool contentShown: false
+    // Slower than LockMetrics.effectsDuration on purpose, so the lock screen
+    // visibly fades in and out instead of blinking.
+    readonly property int fadeDuration: LockMetrics.effectsDuration > 0 ? 220 : 0
 
     signal passwordChanged(string newPassword)
     signal unlockRequested
@@ -58,15 +64,14 @@ FocusScope {
         screenName: root.screenName
         enabled: !videoScreensaver.active
         focus: !videoScreensaver.active
-        opacity: videoScreensaver.active ? 0 : 1
+        opacity: (videoScreensaver.active || !root.contentShown || root.fadingOut) ? 0 : 1
         onUnlockRequested: root.unlockRequested()
         onPasswordEdited: text => root.passwordChanged(text)
 
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.expressiveDurations.expressiveEffects
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
+                duration: root.fadeDuration
+                easing.type: Easing.OutCubic
             }
         }
     }
@@ -84,7 +89,11 @@ FocusScope {
         sourceComponent: ScreenCornerShape {}
     }
 
-    Component.onCompleted: forceActiveFocus()
+    Component.onCompleted: {
+        forceActiveFocus();
+        // Next tick, so the Behavior animates from 0 instead of starting at 1.
+        Qt.callLater(() => root.contentShown = true);
+    }
 
     onIsLockedChanged: {
         if (isLocked) {
