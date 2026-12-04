@@ -1,8 +1,8 @@
-# DMS 2.1.0 (henn)
+# DMS master (henn)
 
 This is upstream [dux-shell](https://github.com/duxlabs-dev/dux-shell) (DMS)
-v2.1.0 with local patches. Each patch lives on its own `henn/<name>` branch,
-and `henn/main` merges all of them on top of the upstream release.
+master with local patches. Each patch lives on its own `henn/<name>` branch,
+and `henn/main` merges all of them on top of upstream master.
 
 | Branch | Patch |
 |---|---|
@@ -16,6 +16,7 @@ and `henn/main` merges all of them on top of the upstream release.
 | `henn/portal-filechooser` | Apps' file dialogs (xdg-desktop-portal FileChooser) use the DMS file browser, which gains a maximize toggle |
 | `henn/lock-transition` | The lock screen fades in, and on unlock fades out through a short hold on black |
 | `henn/session-fade-in` | The desktop fades in from black at the first shell start of a login session |
+| `henn/qt610-short-ident` | Don't name JavaScript identifiers `short` (Qt 6.10 reserves it in QML) |
 
 ## henn/osd-volume-at-limit
 
@@ -71,13 +72,15 @@ by app id, title and creation order. Shell side:
 ## Install
 
 The `dms` binary embeds the QML shell (`quickshell/`), so build the binary
-from this branch; the shell then always matches it:
+from this branch; the shell then always matches it. DMS master no longer runs
+`qs`: it dlopens `libdux-qt-base.so.0`, its quickshell fork (the
+`dux-qt-base` submodule). `QTBASE=1` builds that and embeds it too:
 
 ```sh
 git clone -b henn/main --recurse-submodules https://github.com/henn-dotfiles/dux-shell.git
 cd dux-shell
-GOTOOLCHAIN=auto make -C core dist ARCH=amd64 DIST_OSES=linux
-sudo install -Dm755 core/bin/dms-linux-amd64 /opt/henn/bin/dms
+CMAKE_BUILD_PARALLEL_LEVEL=8 GOTOOLCHAIN=auto make -C core build-distro QTBASE=1
+sudo install -Dm755 core/bin/dms /opt/henn/bin/dms
 ```
 
 [henn-dotfiles/desktop](https://github.com/henn-dotfiles/desktop) does this
@@ -85,33 +88,14 @@ and diverts `/usr/bin/dms` to the built binary.
 
 ## Updating
 
-To move to a newer DMS release, rebase each patch branch onto the new tag,
-then rebuild `henn/main` from the tag and merge the patch branches again:
+Rebase `henn/main`, with its merges, onto the new upstream master. That moves
+every `henn/*` branch with it, stacked ones included:
 
 ```sh
-git fetch https://github.com/duxlabs-dev/dux-shell.git --tags
-git rebase --onto <new-tag> v2.1.0 henn/osd-volume-at-limit
-git rebase --onto <new-tag> v2.1.0 henn/labwc-current-workspace
-git rebase --onto <new-tag> v2.1.0 henn/workspace-add-remove
-# stacked: <old-add-remove> is henn/workspace-add-remove before the rebase above
-git rebase --onto henn/workspace-add-remove <old-add-remove> henn/workspace-window-drop
-git rebase --onto <new-tag> v2.1.0 henn/no-wall
-# stacked on the old henn/main (needs workspace-window-drop's protocol)
-git rebase --onto henn/workspace-window-drop <old-main> henn/snap-layouts
-git rebase --onto <new-tag> v2.1.0 henn/display-mode
-git rebase --onto <new-tag> v2.1.0 henn/portal-filechooser
-git checkout -B henn/main <new-tag>
-git merge --no-ff henn/osd-volume-at-limit
-git merge --no-ff henn/labwc-current-workspace
-git merge --no-ff henn/workspace-add-remove
-git merge --no-ff henn/workspace-window-drop
-git merge --no-ff henn/no-wall
-git merge --no-ff henn/snap-layouts
-git merge --no-ff henn/display-mode
-git merge --no-ff henn/portal-filechooser
+git fetch upstream
+git rebase --rebase-merges --update-refs --onto upstream/master <old-base> henn/main
+git submodule update --init
 ```
-
-Then add this file back to `henn/main`.
 
 ## henn/no-wall
 
@@ -190,3 +174,14 @@ screen from the shell's start until `shellReady`, then fades it out.
 A marker in `XDG_RUNTIME_DIR` limits this to one fade per login session, so a
 `dms restart` or a hot reload never blacks out a desktop that is already in
 use, and an 8 s fallback drops the curtain if `shellReady` never arrives.
+
+## henn/qt610-short-ident
+
+In `.qml` files, Qt 6.10's lexer still reserves the old Java type words
+(`short`, `char`, `int`, `long`, ...) as identifiers. Upstream's
+`Modules/Sysmon/MonitorMetrics.qml` names a parameter `short`, fails to parse
+("Unexpected token `reserved word'") and takes the whole bar down with it.
+The patch renames those parameters and locals to `compact`. Object keys and
+`.short` properties are left alone. Check a tree with
+`find quickshell -name '*.qml' | xargs qmllint | grep '\[syntax\]'`.
+
