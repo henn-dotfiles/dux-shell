@@ -13,6 +13,7 @@ and `henn/main` merges all of them on top of the upstream release.
 | `henn/no-wall` | Reboot and power off without the "Broadcast message" wall text |
 | `henn/snap-layouts` | Let plugins tile windows to labwc regions (snap layouts) |
 | `henn/display-mode` | Settings > Display on labwc saves and reverts through the `display-mode` script, with extend/mirror/laptop/external modes |
+| `henn/portal-filechooser` | Apps' file dialogs (xdg-desktop-portal FileChooser) use the DMS file browser, which gains a maximize toggle |
 
 ## henn/osd-volume-at-limit
 
@@ -96,6 +97,7 @@ git rebase --onto <new-tag> v2.1.0 henn/no-wall
 # stacked on the old henn/main (needs workspace-window-drop's protocol)
 git rebase --onto henn/workspace-window-drop <old-main> henn/snap-layouts
 git rebase --onto <new-tag> v2.1.0 henn/display-mode
+git rebase --onto <new-tag> v2.1.0 henn/portal-filechooser
 git checkout -B henn/main <new-tag>
 git merge --no-ff henn/osd-volume-at-limit
 git merge --no-ff henn/labwc-current-workspace
@@ -104,6 +106,7 @@ git merge --no-ff henn/workspace-window-drop
 git merge --no-ff henn/no-wall
 git merge --no-ff henn/snap-layouts
 git merge --no-ff henn/display-mode
+git merge --no-ff henn/portal-filechooser
 ```
 
 Then add this file back to `henn/main`.
@@ -141,3 +144,20 @@ confirm`, which saves the layout per set of connected monitors; Revert runs
 autostart) and the shell asks it to on hotplug. DMS display profiles are hidden
 and not auto-applied on labwc then. A Mode card switches between extend,
 mirror, laptop only and external only. Other compositors are unchanged.
+
+## henn/portal-filechooser
+
+The server owns `org.freedesktop.impl.portal.desktop.dms` on the session bus
+and implements `OpenFile` and `SaveFile` of
+`org.freedesktop.impl.portal.FileChooser`. Each call goes to the shell as a
+`filechooser.request` event; the shell shows it in `FileBrowserSurfaceModal`
+and answers with `filechooser.respond`. A portal `Close` or a shell disconnect
+cancels the request. Only one filter applies (the current one, or the first),
+MIME types map to known extensions, and `choices` and `SaveFiles` are not
+supported. To use it, install `assets/dms.portal` to
+`/usr/share/xdg-desktop-portal/portals/` and set
+`org.freedesktop.impl.portal.FileChooser=dms;gtk` in the desktop's
+`portals.conf`. File dialogs fail while DMS is not running.
+
+The surface modal also gets a maximize button left of the close button, which
+toggles full screen and is remembered per file browser bucket.
