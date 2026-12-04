@@ -63,17 +63,17 @@ Item {
     function fitExtras(values, available) {
         const font = extrasProbe.font;
         const digit = DCommon.Fonts.widestDigit(font);
-        const sample = (v, short) => v?.value === null || v?.value === undefined ? "—" : MonitorMetrics.reserveFor(v.kind ?? "", short, true) || (short ? v.shortText : "") || v.text || "—";
-        const widths = short => values.map(v => root.zoomed.iconSizeSmall + root.zoomed.spacingXXS + Math.ceil(DCommon.Fonts.textWidth(font, sample(v, short).replace(/\d/g, digit))));
+        const sample = (v, compact) => v?.value === null || v?.value === undefined ? "—" : MonitorMetrics.reserveFor(v.kind ?? "", compact, true) || (compact ? v.shortText : "") || v.text || "—";
+        const widths = compact => values.map(v => root.zoomed.iconSizeSmall + root.zoomed.spacingXXS + Math.ceil(DCommon.Fonts.textWidth(font, sample(v, compact).replace(/\d/g, digit))));
         const total = list => list.reduce((sum, w) => sum + w, 0) + root.zoomed.spacingS * Math.max(0, list.length - 1);
         if (total(widths(false)) <= available)
             return {
                 "count": values.length,
                 "short": false
             };
-        const short = widths(true);
-        let count = short.length;
-        while (count > 0 && total(short.slice(0, count)) > available)
+        const compact = widths(true);
+        let count = compact.length;
+        while (count > 0 && total(compact.slice(0, count)) > available)
             count--;
         return {
             "count": count,

@@ -50,7 +50,7 @@ Singleton {
     // Bars stand upright once their box is this much taller than wide.
     readonly property real verticalBarsRatio: 1.15
 
-    // Widest text each value kind formats to, full and short, so value columns keep their width as numbers change.
+    // Widest text each value kind formats to, full and compact, so value columns keep their width as numbers change.
     readonly property var valueSamples: ({
             "pct": "100%",
             "temp": "100°",
@@ -81,11 +81,11 @@ Singleton {
         })
 
     // The longest sample among the rows' value kinds, so every value column in a widget lines up.
-    function widestReserve(rows, short) {
-        let best = reserveFor("pct", short);
+    function widestReserve(rows, compact) {
+        let best = reserveFor("pct", compact);
         for (const r of rows ?? []) {
             for (const v of r.values ?? []) {
-                const s = reserveFor(v.kind, short);
+                const s = reserveFor(v.kind, compact);
                 if (s.length > best.length)
                     best = s;
             }
@@ -93,8 +93,8 @@ Singleton {
         return best;
     }
 
-    function reserveFor(kind, short, extra) {
-        return (extra && short ? extraValueSamples[kind] : undefined) ?? (short ? shortValueSamples : valueSamples)[kind] ?? "";
+    function reserveFor(kind, compact, extra) {
+        return (extra && compact ? extraValueSamples[kind] : undefined) ?? (compact ? shortValueSamples : valueSamples)[kind] ?? "";
     }
 
     function shownEntries(row) {
