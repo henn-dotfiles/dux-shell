@@ -14,6 +14,7 @@ and `henn/main` merges all of them on top of the upstream release.
 | `henn/snap-layouts` | Let plugins tile windows to labwc regions (snap layouts) |
 | `henn/display-mode` | Settings > Display on labwc saves and reverts through the `display-mode` script, with extend/mirror/laptop/external modes |
 | `henn/portal-filechooser` | Apps' file dialogs (xdg-desktop-portal FileChooser) use the DMS file browser, which gains a maximize toggle |
+| `henn/lock-transition` | The lock screen fades in, and on unlock fades out through a short hold on black |
 
 ## henn/osd-volume-at-limit
 
@@ -161,3 +162,19 @@ supported. To use it, install `assets/dms.portal` to
 
 The surface modal also gets a maximize button left of the close button, which
 toggles full screen and is remembered per file browser bucket.
+
+## henn/lock-transition
+
+The lock surface mapped and unmapped in a single frame, so locking and
+unlocking were hard cuts. `LockSurface` now fades its content in when the
+surface maps and out again when PAM succeeds, and `Lock` holds the screen on
+black for a moment before fading the desktop back in.
+
+The reveal needs a surface that outlives the lock: labwc paints opaque black
+behind the lock surface and raises `session_lock_tree` above every layer, so a
+click-through black layer-shell window (`dms:unlock-curtain`) is mapped while
+the session is still locked, and fades out once the lock surface is gone.
+Unlocks that are not a local PAM success - IPC, logind, `forceReset` - stay
+instant, and `reduceMotion` skips the sequence. The durations are the
+`unlock*Duration` properties at the top of `Lock.qml` and
+`LockSurface.fadeDuration`.
