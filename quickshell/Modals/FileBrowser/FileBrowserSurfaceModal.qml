@@ -1,7 +1,9 @@
 import QtQuick
 import Quickshell.Wayland
 import qs.Common
+import qs.DCommon.Common
 import qs.DCommon.FileBrowser
+import qs.DCommon.Widgets
 import qs.Modals.Common
 
 DModal {
@@ -27,14 +29,24 @@ DModal {
     property string revealPath: ""
     property var parentPopout: null
     property bool _settled: false
+    // Remembered per bucket, like the picker's view settings.
+    property bool maximized: Host.cache?.fileBrowserSettings?.[bucket]?.maximized ?? false
+
+    function toggleMaximized() {
+        maximized = !maximized;
+        FileBrowserSettings.save(bucket, {
+            "maximized": maximized
+        });
+    }
 
     signal accepted(var paths)
     signal rejected
     signal fileSelected(string path)
 
     layerNamespace: "dms:filebrowser"
-    modalWidth: FileBrowserMetrics.pickerWidth
-    modalHeight: FileBrowserMetrics.pickerHeight
+    modalWidth: maximized ? screenWidth : FileBrowserMetrics.pickerWidth
+    modalHeight: maximized ? screenHeight : FileBrowserMetrics.pickerHeight
+    cornerRadius: maximized ? 0 : Theme.windowRadius
     backgroundColor: Theme.floatingWindowSurface
     closeOnEscapeKey: false
     closeOnBackgroundClick: true
@@ -86,5 +98,17 @@ DModal {
             fileBrowserSurfaceModal.close();
         }
         onRejected: fileBrowserSurfaceModal.close()
+
+        // The picker header only draws a maximize button for real windows; place one left of its close button.
+        DActionButton {
+            anchors.right: parent.right
+            anchors.rightMargin: Style.windowInset * 2 + Style.buttonHeightXS
+            y: Style.windowInset
+            buttonSize: Style.buttonHeightXS
+            iconSize: Style.iconSizeSmall
+            iconName: fileBrowserSurfaceModal.maximized ? "fullscreen_exit" : "fullscreen"
+            Accessible.name: fileBrowserSurfaceModal.maximized ? I18n.tr("Restore") : I18n.tr("Maximize")
+            onClicked: fileBrowserSurfaceModal.toggleMaximized()
+        }
     }
 }
