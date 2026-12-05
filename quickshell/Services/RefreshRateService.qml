@@ -126,7 +126,9 @@ Singleton {
     }
 
     function requestSync(reason) {
-        _pendingReason = reason || _pendingReason;
+        // Keep a pending power change: the output changes it causes must not hide it.
+        if (_pendingReason !== "power-change")
+            _pendingReason = reason || _pendingReason;
         syncDebounce.restart();
     }
 
@@ -205,7 +207,7 @@ Singleton {
             const applied = [];
             for (const name in outputs) {
                 const currentMode = OutputModel.niriCurrentMode(outputs[name]);
-                const target = computeTargetMode(name, outputs[name], "niri");
+                const target = computeTargetMode(name, outputs[name], "niri", reason, currentMode);
                 if (!target || !target.value)
                     continue;
                 if (OutputModel.modeAlreadyCurrent(currentMode, target.mode, batteryRefreshRateTolerance)) {
@@ -239,7 +241,7 @@ Singleton {
         const applied = [];
 
         for (const output of outputs) {
-            const target = computeTargetMode(output.name, output, "wlr");
+            const target = computeTargetMode(output.name, output, "wlr", reason, output.currentMode);
             if (!target || !target.value)
                 continue;
             if (OutputModel.modeAlreadyCurrent(output.currentMode, target.mode, batteryRefreshRateTolerance)) {
@@ -440,7 +442,7 @@ Singleton {
         return data;
     }
 
-    function computeTargetMode(outputName, output, backend) {
+    function computeTargetMode(outputName, output, backend, reason, currentMode) {
         const profileMode = findActiveProfileMode(outputName, output);
         if (profileMode) {
             const mode = OutputModel.findModeByString(output?.modes || [], profileMode, batteryRefreshRateTolerance);
@@ -465,11 +467,37 @@ Singleton {
             }
         }
 
+        // Plugged in with nothing saved (e.g. the session started on battery):
+        // go to the highest refresh rate of the current resolution.
+        if (reason === "power-change") {
+            const mode = maxRefreshMode(output, currentMode);
+            if (mode) {
+                return {
+                    "value": OutputModel.restoreModeValue(mode, backend),
+                    "mode": mode,
+                    "source": "max"
+                };
+            }
+        }
+
         return {
             "value": null,
             "mode": null,
             "source": "none"
         };
+    }
+
+    function maxRefreshMode(output, currentMode) {
+        if (!currentMode)
+            return null;
+        let best = null;
+        for (const mode of output?.modes || []) {
+            if (OutputModel.modeWidth(mode) !== OutputModel.modeWidth(currentMode) || OutputModel.modeHeight(mode) !== OutputModel.modeHeight(currentMode))
+                continue;
+            if (!best || OutputModel.modeRefresh(mode) > OutputModel.modeRefresh(best))
+                best = mode;
+        }
+        return best;
     }
 
     function findActiveProfileMode(outputName, output) {
