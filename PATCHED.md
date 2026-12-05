@@ -17,6 +17,7 @@ and `henn/main` merges all of them on top of upstream master.
 | `henn/lock-transition` | The lock screen fades in, and on unlock fades out through a short hold on black |
 | `henn/session-fade-in` | The desktop fades in from black at the first shell start of a login session |
 | `henn/qt610-short-ident` | Don't name JavaScript identifiers `short` (Qt 6.10 reserves it in QML) |
+| `henn/ac-max-refresh` | With "lower refresh rate on battery", plugging in goes to the highest refresh rate when no mode was saved |
 
 ## henn/osd-volume-at-limit
 
