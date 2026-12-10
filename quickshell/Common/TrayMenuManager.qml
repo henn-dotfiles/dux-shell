@@ -205,6 +205,14 @@ Singleton {
             return `file://${request.dir}/${request.name}`;
         if (icon.startsWith("/"))
             return `file://${icon}`;
+        // Qt keeps missing an icon installed after its first lookup; the icon index rescans, and the
+        // revision gets past the pixmap cache.
+        const revision = Quickshell.iconIndexRevision || 0;
+        if (revision > 0 && icon.startsWith("image://icon/") && !icon.includes("?")) {
+            const name = icon.slice("image://icon/".length);
+            const file = Quickshell.iconPath(name, true) ? "" : Quickshell.iconFile(name);
+            return file ? Paths.toFileUrl(file) : `${icon}?rev=${revision}`;
+        }
         return icon;
     }
 
