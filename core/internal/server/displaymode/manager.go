@@ -36,7 +36,7 @@ var (
 	// Monitor changes arrive in pieces, e.g. the name before the make.
 	settleDelay = 500 * time.Millisecond
 
-	errNoExternal = errors.New("No external display connected")
+	errNoExternal = errors.New("no external display connected")
 )
 
 type State struct {
@@ -374,7 +374,7 @@ func (m *Manager) stopMirrors() {
 // begin starts a change. The caller runs the returned function at the end.
 func (m *Manager) begin() (wlroutput.State, []*head, func(), error) {
 	if !m.mirrors.Available() {
-		return wlroutput.State{}, nil, nil, errors.New("Display modes need the henn labwc build")
+		return wlroutput.State{}, nil, nil, errors.New("display modes need the henn labwc build")
 	}
 	m.opMu.Lock()
 	st := m.out.GetState()
@@ -396,7 +396,7 @@ func (m *Manager) Set(mode string) error {
 		return errNoExternal
 	}
 	if panel == nil && mode != Extend {
-		return errors.New("No laptop screen")
+		return errors.New("no laptop screen")
 	}
 	off := func(h *head) bool { return !h.enabled }
 	someOff := false
@@ -415,7 +415,7 @@ func (m *Manager) Set(mode string) error {
 			m.mirrors.Mirror(ext.out.Name, panel.out.Name)
 		}
 		if !waitFor(func() bool { return len(m.mirrors.Targets()) > 0 }) {
-			return errors.New("The compositor refused to mirror")
+			return errors.New("the compositor refused to mirror")
 		}
 		return nil
 	}

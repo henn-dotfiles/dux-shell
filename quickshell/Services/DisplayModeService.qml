@@ -72,7 +72,7 @@ Singleton {
         }, response => {
             if (response?.error) {
                 log.warn(method, "failed:", response.error);
-                ToastService.showWarning(response.error);
+                ToastService.showWarning(response.error.charAt(0).toUpperCase() + response.error.slice(1));
             }
             if (callback)
                 callback(!response?.error);
