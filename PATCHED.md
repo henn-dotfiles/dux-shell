@@ -18,6 +18,7 @@ and `henn/main` merges all of them on top of upstream master.
 | `henn/session-fade-in` | The desktop fades in from black at the first shell start of a login session |
 | `henn/qt610-short-ident` | Don't name JavaScript identifiers `short` (Qt 6.10 reserves it in QML) |
 | `henn/ac-max-refresh` | With "lower refresh rate on battery", plugging in goes to the highest refresh rate when no mode was saved |
+| `henn/tray-icon-refresh` | Tray icons installed after their app started show up without a restart |
 
 ## henn/osd-volume-at-limit
 
@@ -194,3 +195,12 @@ In `.qml` files, Qt 6.10's lexer still reserves the old Java type words
 The patch renames those parameters and locals to `compact`. Object keys and
 `.short` properties are left alone. Check a tree with
 `find quickshell -name '*.qml' | xargs qmllint | grep '\[syntax\]'`.
+
+## henn/tray-icon-refresh
+
+A tray icon whose file was missing when it was first drawn stayed a
+checkerboard: Qt Quick caches the image by its URL, and Qt's icon theme lookup
+keeps missing the new file. dux-qt-base rescans its icon index when installed
+applications change. The patch takes the icon's file from that index when Qt
+can't find it, and appends `?rev=<iconIndexRevision>` to the other themed tray
+icon URLs so they reload. An app that itself sends no icon isn't covered.
