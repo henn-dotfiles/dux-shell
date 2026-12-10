@@ -145,7 +145,7 @@ func (m *Manager) run(handle dbus.ObjectPath, req Request) (uint32, map[string]d
 	if err := m.conn.Export(&requestObject{m: m, id: req.ID}, handle, requestIface); err != nil {
 		log.Warnf("FileChooser: export request %s: %v", handle, err)
 	} else {
-		defer m.conn.Export(nil, handle, requestIface)
+		defer func() { _ = m.conn.Export(nil, handle, requestIface) }()
 	}
 
 	m.broadcast(req)
