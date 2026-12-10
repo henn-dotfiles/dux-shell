@@ -53,6 +53,7 @@ func (f *fakeMirrors) Mirror(target, _ string) { f.targets = []string{target} }
 func (f *fakeMirrors) Stop(string)             { f.targets = nil }
 
 func setup(t *testing.T) (*Manager, *fakeOutputs) {
+	t.Setenv("WAYLAND_DISPLAY", "wayland-test")
 	full := wlroutput.OutputMode{Width: 1920, Height: 1080, Refresh: 119997, ID: 1}
 	hd := wlroutput.OutputMode{Width: 1280, Height: 720, Refresh: 60000, ID: 2}
 	out := &fakeOutputs{wlroutput.State{Outputs: []wlroutput.Output{
