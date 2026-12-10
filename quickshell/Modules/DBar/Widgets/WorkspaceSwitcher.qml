@@ -14,6 +14,8 @@ import "../../../DCommon/Common/WheelInput.js" as WheelInput
 BasePill {
     id: root
 
+    readonly property var log: Log.scoped("WorkspaceSwitcher")
+
     // sized from its label and centered on the glyph box, since a digit's line box is off-center
     component CountBadge: Rectangle {
         property alias text: badgeLabel.text
@@ -174,7 +176,7 @@ BasePill {
             "output": root.effectiveScreenName
         }, response => {
             if (response?.error)
-                console.warn("WorkspaceSwitcher: adding a workspace failed:", response.error);
+                log.warn("adding a workspace failed:", response.error);
         });
     }
 
@@ -186,7 +188,7 @@ BasePill {
             "name": name
         }, response => {
             if (response?.error)
-                console.warn("WorkspaceSwitcher: removing a workspace failed:", response.error);
+                log.warn("removing a workspace failed:", response.error);
         });
     }
 
