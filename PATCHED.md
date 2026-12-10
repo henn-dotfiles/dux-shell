@@ -194,4 +194,3 @@ In `.qml` files, Qt 6.10's lexer still reserves the old Java type words
 The patch renames those parameters and locals to `compact`. Object keys and
 `.short` properties are left alone. Check a tree with
 `find quickshell -name '*.qml' | xargs qmllint | grep '\[syntax\]'`.
-
