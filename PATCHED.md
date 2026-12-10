@@ -12,7 +12,7 @@ and `henn/main` merges all of them on top of upstream master.
 | `henn/workspace-window-drop` | Drop app icons or windows on a workspace button to move them there |
 | `henn/no-wall` | Reboot and power off without the "Broadcast message" wall text |
 | `henn/snap-layouts` | Let plugins tile windows to labwc regions (snap layouts) |
-| `henn/display-mode` | Settings > Display on labwc saves and reverts through the `display-mode` script, with extend/mirror/laptop/external modes |
+| `henn/display-mode` | Extend, mirror, laptop only and external only on labwc, with layouts saved per set of monitors |
 | `henn/portal-filechooser` | Apps' file dialogs (xdg-desktop-portal FileChooser) use the DMS file browser, which gains a maximize toggle |
 | `henn/lock-transition` | The lock screen fades in, and on unlock fades out through a short hold on black |
 | `henn/session-fade-in` | The desktop fades in from black at the first shell start of a login session |
@@ -122,15 +122,24 @@ snap layouts and Snap Assist.
 
 ## henn/display-mode
 
-On labwc, when `~/.local/bin/display-mode` (from the dotfiles) is executable,
-Settings > Display hands layouts to it. Apply runs `display-mode arm` first,
-which snapshots the live layout and reverts it after 15 seconds on its own, so
-a black screen recovers even if the shell dies. Confirm runs `display-mode
-confirm`, which saves the layout per set of connected monitors; Revert runs
-`display-mode revert`. The script restores the saved layout at login (labwc
-autostart) and the shell asks it to on hotplug. DMS display profiles are hidden
-and not auto-applied on labwc then. A Mode card switches between extend,
-mirror, laptop only and external only. Other compositors are unchanged.
+Needs the henn labwc fork (`henn/output-mirror`), whose private
+`zhenn_output_mirror_manager_v1` mirrors one output on another. Without it
+nothing changes.
+
+The server (`core/internal/server/displaymode`) switches between extend,
+mirror, laptop only and external only. It saves the layout per set of
+connected monitors in `~/.local/state/display-mode` and restores it at login
+and on hotplug; a shell restart leaves the mode alone. If the external display
+goes away while the laptop screen is off, the laptop screen comes back on.
+Resolution and layout changes revert after 15 seconds unless confirmed. The
+timer runs in the server, and the old layout is also in `XDG_RUNTIME_DIR`, so
+a black screen recovers even if the shell or the server dies.
+
+Shell side: `Services/DisplayModeService.qml`, the dialog
+(`dms ipc call displayMode toggle`, also `set`, `status` and `toggleMirror`),
+the "Display Mode" Control Center tile and a Mode card in Settings > Display,
+which hides DMS display profiles and doesn't apply them. The dialog also
+chooses which workspaces live on the external display.
 
 ## henn/portal-filechooser
 
