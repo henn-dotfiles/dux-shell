@@ -2295,4 +2295,26 @@ Item {
 
         target: "powerprofile"
     }
+
+    IpcHandler {
+        function toggle(): string {
+            return DisplayModeService.toggleDialog() ? "DISPLAYMODE_OPEN_SUCCESS" : "DISPLAYMODE_CLOSE_SUCCESS";
+        }
+
+        function status(): string {
+            return DisplayModeService.mode;
+        }
+
+        function set(mode: string): string {
+            DisplayModeService.setMode(mode);
+            return "DISPLAYMODE_SET_SUCCESS";
+        }
+
+        function toggleMirror(): string {
+            DisplayModeService.toggleMirror();
+            return "DISPLAYMODE_TOGGLE_SUCCESS";
+        }
+
+        target: "displayMode"
+    }
 }
