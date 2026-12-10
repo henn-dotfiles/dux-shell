@@ -36,6 +36,10 @@ QtObject {
             "component": displayProfilesComponent
         },
         {
+            "id": "builtin_display_mode",
+            "component": displayModeComponent
+        },
+        {
             "id": "builtin_config_profiles",
             "component": configProfilesComponent
         }
@@ -52,6 +56,9 @@ QtObject {
     }
     readonly property Component displayProfilesComponent: Component {
         DisplayProfilesWidget {}
+    }
+    readonly property Component displayModeComponent: Component {
+        DisplayModeWidget {}
     }
     readonly property Component configProfilesComponent: Component {
         ConfigProfilesWidget {}
@@ -490,6 +497,17 @@ QtObject {
             "type": "builtin_plugin",
             "category": "display",
             "enabled": true,
+            "isBuiltinPlugin": true
+        },
+        {
+            "id": "builtin_display_mode",
+            "text": I18n.tr("Display Mode"),
+            "description": I18n.tr("Extend, mirror, laptop only or external only"),
+            "icon": "screen_share",
+            "type": "builtin_plugin",
+            "category": "display",
+            "enabled": DisplayModeService.supported,
+            "warning": !DisplayModeService.supported ? I18n.tr("Requires the henn labwc build") : undefined,
             "isBuiltinPlugin": true
         },
         {

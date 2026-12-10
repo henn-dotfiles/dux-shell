@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="henn_output_mirror_unstable_v1">
+  <copyright>
+    SPDX-License-Identifier: GPL-2.0-only
+  </copyright>
+
+  <interface name="zhenn_output_mirror_manager_v1" version="1">
+    <description summary="mirror one output on another">
+      Shows what one output (the source) displays on another output (the
+      target), scaled to fit with black bars where the aspect ratios differ.
+      The target leaves the output layout while it mirrors: windows, panels
+      and the pointer stay on the other outputs, and the pointer is drawn on
+      the target where it is on the source.
+
+      Mirrors stay after the client disconnects. A mirror stops when stop is
+      requested, when the source goes away, or when an output configuration
+      changes the target. Output configuration clients see the target with
+      the position and scale it had before mirroring.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager"/>
+    </request>
+
+    <request name="mirror">
+      <description summary="mirror an output on another">
+        Shows the output named source on the output named target. A target
+        that already mirrors switches to the new source. Outputs that mirror
+        the target stop. Unknown names, a disabled target, a source that is
+        not in the layout and a target equal to the source are ignored.
+      </description>
+      <arg name="target" type="string"/>
+      <arg name="source" type="string"/>
+    </request>
+
+    <request name="stop">
+      <description summary="stop mirroring on an output">
+        The output named target returns to the layout at its old position
+        and scale. Names of outputs that don't mirror are ignored.
+      </description>
+      <arg name="target" type="string"/>
+    </request>
+
+    <event name="mirror">
+      <description summary="an output mirrors another">
+        Sent for each mirror when the manager is bound and whenever mirrors
+        change, followed by done.
+      </description>
+      <arg name="target" type="string"/>
+      <arg name="source" type="string"/>
+    </event>
+
+    <event name="done">
+      <description summary="end of the mirror list">
+        Ends a list of mirror events. A done with no mirror events before it
+        means no output mirrors.
+      </description>
+    </event>
+  </interface>
+</protocol>

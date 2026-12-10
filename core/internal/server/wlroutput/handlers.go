@@ -139,7 +139,8 @@ func (m *Manager) ApplyConfiguration(heads []HeadConfig, test bool) error {
 			resultChan <- fmt.Errorf("configuration cancelled (outdated serial)")
 		})
 
-		time.AfterFunc(time.Second, func() {
+		// A modeset on several outputs can take over a second.
+		time.AfterFunc(4*time.Second, func() {
 			m.post(func() {
 				if responded {
 					return

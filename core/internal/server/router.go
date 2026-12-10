@@ -13,6 +13,7 @@ import (
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/cups"
 	serverDbus "github.com/duxlabs-dev/dux-shell/core/internal/server/dbus"
 	serverDgop "github.com/duxlabs-dev/dux-shell/core/internal/server/dgop"
+	"github.com/duxlabs-dev/dux-shell/core/internal/server/displaymode"
 	serverDrives "github.com/duxlabs-dev/dux-shell/core/internal/server/drives"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/evdev"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/extworkspace"
@@ -216,6 +217,10 @@ func newRequestMux(readiness *systemd.Readiness) *ipc.Mux {
 			return
 		}
 		brightness.HandleRequest(conn, req, brightnessManager)
+	}))
+
+	mux.HandlePrefix("displaymode.", requestHandler(func(conn *ipc.ConnWriter, req ipc.Request) {
+		displaymode.HandleRequest(conn, req, displayModeManager)
 	}))
 
 	mux.HandlePrefix("wlroutput.", requestHandler(func(conn *ipc.ConnWriter, req ipc.Request) {

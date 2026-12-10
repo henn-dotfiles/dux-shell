@@ -1242,6 +1242,12 @@ Item {
         }
     }
 
+    LazyLoader {
+        active: DisplayModeService.dialogWanted
+
+        DisplayModeModal {}
+    }
+
     DMSShellIPC {
         id: shellIpc
 

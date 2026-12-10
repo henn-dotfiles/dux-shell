@@ -293,6 +293,9 @@ var LOCAL_SPEC = {
     activeDisplayProfileModes: {
         def: {}
     },
+    externalDisplayWorkspaces: {
+        def: []
+    },
     desktopWidgetGridSettings: {
         def: {}
     },

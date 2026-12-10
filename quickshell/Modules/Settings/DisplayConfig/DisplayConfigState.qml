@@ -44,37 +44,10 @@ Singleton {
 
     property bool validatingConfig: false
 
-    // labwc with ~/.local/bin/display-mode: the script owns saving, restoring and
-    // the crash-proof revert timer, and adds extend/mirror/internal/external.
-    property bool displayModeScript: false
-    readonly property bool scriptLayouts: CompositorService.isLabwc && displayModeScript
-    property string displayMode: ""
+    // henn labwc: the DMS server owns saving, restoring and the crash-proof
+    // revert timer, and adds extend/mirror/internal/external.
+    readonly property bool serverLayouts: DisplayModeService.supported
 
-    function runDisplayMode(args, callback) {
-        Proc.runCommand("display-mode-" + args[0], ["sh", "-c", "exec \"$HOME/.local/bin/display-mode\" \"$@\"", "display-mode"].concat(args), (output, exitCode) => {
-            if (callback)
-                callback(output, exitCode);
-        });
-    }
-
-    function refreshDisplayMode() {
-        if (!scriptLayouts)
-            return;
-        runDisplayMode(["status"], (output, exitCode) => {
-            if (exitCode === 0)
-                displayMode = output.trim();
-        });
-    }
-
-    function setDisplayMode(mode) {
-        if (!scriptLayouts || mode === displayMode)
-            return;
-        displayMode = mode;
-        runDisplayMode([mode], () => {
-            refreshDisplayMode();
-            WlrOutputService.requestState();
-        });
-    }
     property var _cancelOutputWrite: null
     property string validationError: ""
 
@@ -695,7 +668,7 @@ Singleton {
     }
 
     function applyAutoConfig() {
-        if (scriptLayouts)
+        if (serverLayouts)
             return;
         if (!profilesReady || manualActivation || !currentOutputSet.length)
             return;
@@ -819,24 +792,18 @@ Singleton {
 
     onOutputsChanged: {
         allOutputs = buildAllOutputsMap();
-        refreshDisplayMode();
         const newOutputSet = buildCurrentOutputSet();
         if (JSON.stringify(newOutputSet) === JSON.stringify(currentOutputSet))
             return;
         // Physical output set changed — pending tweaks belong to the previous setup
         if (hasPendingChanges)
             clearPendingChanges();
-        const hotplug = currentOutputSet.length > 0;
         currentOutputSet = newOutputSet;
         // startup validates before the socket delivers outputs, so legacy hyprland keys can only migrate here
         if (profilesReady && CompositorService.isHyprland)
             validateProfiles();
-        if (scriptLayouts) {
-            // Only on a real hotplug: at login autostart restores, and a shell restart must not undo mirroring.
-            if (hotplug)
-                runDisplayMode(["restore-mode"]);
+        if (serverLayouts)
             return;
-        }
         autoSelectDebounceTimer.restart();
     }
     onSavedOutputsChanged: allOutputs = buildAllOutputsMap()
@@ -883,10 +850,6 @@ Singleton {
     Component.onCompleted: {
         outputs = buildOutputsMap();
         reloadSavedOutputs();
-        Proc.runCommand("display-mode-check", ["sh", "-c", "test -x \"$HOME/.local/bin/display-mode\""], (output, exitCode) => {
-            displayModeScript = exitCode === 0;
-            refreshDisplayMode();
-        });
     }
 
     function reloadSavedOutputs() {
@@ -1616,8 +1579,8 @@ Singleton {
         const write = () => backendWriteOutputsConfig(mergedOutputs, success => {
             validatingConfig = false;
             if (!success) {
-                if (scriptLayouts)
-                    runDisplayMode(["revert"]);
+                if (serverLayouts)
+                    DisplayModeService.revert();
                 ToastService.showError(I18n.tr("Error"), I18n.tr("Failed to apply profile"));
                 return;
             }
@@ -1625,9 +1588,9 @@ Singleton {
                 SettingsData.saveSettings();
             changesApplied(changeDescriptions);
         });
-        // The script snapshots the layout first and reverts it itself if DMS dies.
-        if (scriptLayouts)
-            runDisplayMode(["arm"], write);
+        // The server snapshots the layout first and reverts it itself if the shell dies.
+        if (serverLayouts)
+            DisplayModeService.arm(write);
         else
             write();
     }
@@ -1759,8 +1722,8 @@ Singleton {
             outputs: outputConfigs
         };
 
-        if (scriptLayouts) {
-            runDisplayMode(["confirm"], refreshDisplayMode);
+        if (serverLayouts) {
+            DisplayModeService.confirm();
             if (formatChanged)
                 SettingsData.saveSettings();
             clearPendingChanges();
@@ -1814,8 +1777,8 @@ Singleton {
         pendingNiriChanges = {};
 
         if (!originalOutputs && !hadNiriChanges && !hadHyprlandChanges) {
-            if (scriptLayouts)
-                runDisplayMode(["revert"], () => WlrOutputService.requestState());
+            if (serverLayouts)
+                DisplayModeService.revert(() => WlrOutputService.requestState());
             if (hadFormatChange)
                 backendWriteOutputsConfig(buildOutputsWithPendingChanges());
             clearPendingChanges();
@@ -1828,8 +1791,8 @@ Singleton {
             if (!original[name])
                 original[name] = JSON.parse(JSON.stringify(savedOutputs[name]));
         }
-        if (scriptLayouts)
-            runDisplayMode(["revert"], () => WlrOutputService.requestState());
+        if (serverLayouts)
+            DisplayModeService.revert(() => WlrOutputService.requestState());
         else
             backendWriteOutputsConfig(original);
         clearPendingChanges();

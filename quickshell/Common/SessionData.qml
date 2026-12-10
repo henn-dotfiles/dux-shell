@@ -339,6 +339,8 @@ Singleton {
     property string activeConfigProfile: ""
     property var activeDisplayProfile: ({})
     property var activeDisplayProfileModes: ({})
+    // Names of the workspaces that live on the external display
+    property var externalDisplayWorkspaces: []
     property var desktopWidgetGridSettings: ({})
     property var lockScreenWidgetGridSettings: ({})
     property var desktopWidgetInstancePositions: ({})

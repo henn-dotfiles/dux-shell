@@ -96,7 +96,7 @@ Item {
         }
 
         SettingsDeferred {
-            when: DisplayConfigState.hasOutputBackend && DisplayConfigState.scriptLayouts
+            when: DisplayConfigState.hasOutputBackend && DisplayConfigState.serverLayouts
 
             SettingsCard {
                 width: parent.width
@@ -105,19 +105,19 @@ Item {
 
                 SettingsButtonGroupRow {
                     text: I18n.tr("Displays")
-                    description: DisplayConfigState.displayMode === "none" ? I18n.tr("No external display connected") : I18n.tr("Layouts are saved per set of displays and restored when they connect")
-                    enabled: DisplayConfigState.displayMode !== "none" && !DisplayConfigState.hasPendingChanges
+                    description: DisplayModeService.mode === "none" ? I18n.tr("No external display connected") : I18n.tr("Layouts are saved per set of displays and restored when they connect")
+                    enabled: DisplayModeService.mode !== "none" && !DisplayConfigState.hasPendingChanges
                     model: [I18n.tr("Extend"), I18n.tr("Mirror"), I18n.tr("Laptop only"), I18n.tr("External only")]
                     values: ["extend", "mirror", "internal", "external"]
-                    value: DisplayConfigState.displayMode
+                    value: DisplayModeService.mode
                     fallbackValue: "extend"
-                    onValueSelected: value => DisplayConfigState.setDisplayMode(value)
+                    onValueSelected: value => DisplayModeService.setMode(value)
                 }
             }
         }
 
         SettingsDeferred {
-            when: DisplayConfigState.hasOutputBackend && !DisplayConfigState.scriptLayouts
+            when: DisplayConfigState.hasOutputBackend && !DisplayConfigState.serverLayouts
 
             SettingsCard {
                 width: parent.width

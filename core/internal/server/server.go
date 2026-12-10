@@ -22,6 +22,7 @@ import (
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/cups"
 	serverDbus "github.com/duxlabs-dev/dux-shell/core/internal/server/dbus"
 	serverDgop "github.com/duxlabs-dev/dux-shell/core/internal/server/dgop"
+	"github.com/duxlabs-dev/dux-shell/core/internal/server/displaymode"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/evdev"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/filechooser"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/freedesktop"
@@ -79,6 +80,7 @@ var tailscaleManager *tailscale.Manager
 var brightnessManager *brightness.Manager
 var wlrOutputManager *wlroutput.Manager
 var toplevelWSManager *toplevelws.Manager
+var displayModeManager *displaymode.Manager
 var evdevManager *evdev.Manager
 var rfkillManager *rfkill.Manager
 var clipboardManager *clipboard.Manager
@@ -306,6 +308,12 @@ func InitializeWlrOutputManager() error {
 	}
 
 	wlrOutputManager = manager
+
+	if mgr, err := displaymode.NewManager(wlContext.Display(), wlContext, manager); err != nil {
+		log.Debugf("DisplayMode manager unavailable: %v", err)
+	} else {
+		displayModeManager = mgr
+	}
 
 	log.Info("WlrOutput management initialized successfully")
 	return nil
@@ -811,6 +819,15 @@ func handleSubscribe(ctx context.Context, conn *ipc.ConnWriter, req ipc.Request)
 		}, nil)
 	}
 
+	if shouldSubscribe("displaymode") && displayModeManager != nil {
+		mgr := displayModeManager
+		id := clientID + "-displaymode"
+		source := mgr.Subscribe(id)
+		forwardSubscription(&wg, eventChan, stopChan, "displaymode", source, func() {
+			mgr.Unsubscribe(id, source)
+		}, mgr.GetState)
+	}
+
 	if shouldSubscribe("wlroutput") && wlrOutputManager != nil {
 		mgr := wlrOutputManager
 		id := clientID + "-wlroutput"
@@ -986,6 +1003,9 @@ func cleanupManagers() {
 	cupsMu.Unlock()
 	if brightnessManager != nil {
 		brightnessManager.Close()
+	}
+	if displayModeManager != nil {
+		displayModeManager.Close()
 	}
 	if wlrOutputManager != nil {
 		wlrOutputManager.Close()
