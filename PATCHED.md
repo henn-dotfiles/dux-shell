@@ -19,6 +19,7 @@ and `henn/main` merges all of them on top of upstream master.
 | `henn/qt610-short-ident` | Don't name JavaScript identifiers `short` (Qt 6.10 reserves it in QML) |
 | `henn/ac-max-refresh` | With "lower refresh rate on battery", plugging in goes to the highest refresh rate when no mode was saved |
 | `henn/tray-icon-refresh` | Tray icons installed after their app started show up without a restart |
+| `henn/greeter-wrapper-check` | `dms doctor` doesn't take a custom greeter launch script for the old wrapper |
 
 ## henn/osd-volume-at-limit
 
@@ -204,3 +205,9 @@ keeps missing the new file. dux-qt-base rescans its icon index when installed
 applications change. The patch takes the icon's file from that index when Qt
 can't find it, and appends `?rev=<iconIndexRevision>` to the other themed tray
 icon URLs so they reload. An app that itself sends no icon isn't covered.
+
+## henn/greeter-wrapper-check
+
+`dms doctor` warned about a "pre-1.6 greeter wrapper script" whenever greetd's
+command was any script. The old wrapper was itself named `dms-greeter`, so
+only a script with that name gets the warning now.
