@@ -293,6 +293,37 @@ func place(heads []*head, where string) {
 	default:
 		ext.x, _ = panel.logicalSize()
 	}
+	separate(heads)
+}
+
+func (h *head) overlaps(o *head) bool {
+	w, ht := h.logicalSize()
+	ow, oht := o.logicalSize()
+	return h.x < o.x+ow && o.x < h.x+w && h.y < o.y+oht && o.y < h.y+ht
+}
+
+// separate moves further external outputs that overlap another output to the
+// right of all others. Placement only covers the panel and one external output.
+func separate(heads []*head) {
+	var placed []*head
+	for _, h := range []*head{panelOf(heads), externalOf(heads)} {
+		if h != nil && h.enabled {
+			placed = append(placed, h)
+		}
+	}
+	for _, h := range externalsOf(heads) {
+		if !h.enabled || slices.Contains(placed, h) {
+			continue
+		}
+		if slices.ContainsFunc(placed, h.overlaps) {
+			h.x, h.y = 0, 0
+			for _, o := range placed {
+				w, _ := o.logicalSize()
+				h.x = max(h.x, o.x+w)
+			}
+		}
+		placed = append(placed, h)
+	}
 }
 
 func (h *head) config() wlroutput.HeadConfig {

@@ -161,3 +161,26 @@ func TestIdenticalMonitorsShareAnID(t *testing.T) {
 	assert.Equal(t, int32(1920), out.get("HDMI-A-1").CurrentMode.Width)
 	assert.Equal(t, int32(1920), out.get("HDMI-A-1").X)
 }
+
+func TestThirdOutputDoesNotOverlap(t *testing.T) {
+	m, out := setup(t)
+	full := wlroutput.OutputMode{Width: 2340, Height: 1080, Refresh: 60000, ID: 3}
+	out.state.Outputs = append(out.state.Outputs, wlroutput.Output{
+		Name: "PHONE", Scale: 1.5, Modes: []wlroutput.OutputMode{full},
+	})
+	for _, where := range []string{"left", "right"} {
+		out.get("PHONE").X = 1920
+		out.get("PHONE").Enabled = true
+		require.NoError(t, m.SetPlacement(where))
+		assert.Equal(t, int32(3840), out.get("PHONE").X, where)
+	}
+
+	// Off outputs come on next to the others too.
+	require.NoError(t, m.Set(Internal))
+	out.get("PHONE").X = 0
+	require.NoError(t, os.RemoveAll(m.stateDir))
+	require.NoError(t, m.Set(Extend))
+	assert.True(t, out.get("PHONE").Enabled)
+	assert.Equal(t, int32(3840), out.get("PHONE").X)
+	assert.Equal(t, "HDMI-A-1", m.GetState().External)
+}
