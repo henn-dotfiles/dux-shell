@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +30,10 @@ const (
 	Internal = "internal"
 	External = "external"
 	None     = "none"
+	// Some external outputs mirror, others don't
+	Custom = "custom"
+	// Only for a single output
+	Off = "off"
 )
 
 var (
@@ -48,6 +54,27 @@ type State struct {
 	// Resolution waiting for confirmation, and when it reverts (Unix ms)
 	PendingMode string `json:"pendingMode"`
 	RevertAt    int64  `json:"revertAt"`
+	// The laptop screen, if any, then the external outputs
+	Outputs []OutputState `json:"outputs"`
+}
+
+type OutputState struct {
+	Name  string `json:"name"`
+	Model string `json:"model"`
+	// Extend, Mirror or Off
+	Mode     string `json:"mode"`
+	Internal bool   `json:"internal"`
+}
+
+func (h *head) state() OutputState {
+	s := OutputState{Name: h.out.Name, Model: h.out.Model, Mode: Extend, Internal: h.internal()}
+	switch {
+	case !h.enabled:
+		s.Mode = Off
+	case h.mirror:
+		s.Mode = Mirror
+	}
+	return s
 }
 
 // pending is a change waiting for confirmation. It is kept in a file too, so a
@@ -142,15 +169,31 @@ func (m *Manager) Subscribe(id string) chan State { return m.subscribers.Subscri
 
 func (m *Manager) Unsubscribe(id string, ch chan State) { m.subscribers.Unsubscribe(id, ch) }
 
+// heads returns the outputs and whether they mirror.
+func (m *Manager) heads(st wlroutput.State) []*head {
+	heads := headsOf(st)
+	targets := m.mirrors.Targets()
+	for _, h := range heads {
+		h.mirror = h.enabled && slices.Contains(targets, h.out.Name)
+	}
+	return heads
+}
+
 func (m *Manager) GetState() State {
 	if !m.mirrors.Available() {
 		return State{Mode: None, Placement: "right"}
 	}
-	heads := headsOf(m.out.GetState())
+	heads := m.heads(m.out.GetState())
 	state := State{Supported: true, Mode: m.mode(heads), Placement: "right"}
 	if ext := externalOf(heads); ext != nil {
 		state.External = ext.out.Name
 		state.Placement = m.placement(ext)
+	}
+	if panel := panelOf(heads); panel != nil {
+		state.Outputs = append(state.Outputs, panel.state())
+	}
+	for _, h := range externalsOf(heads) {
+		state.Outputs = append(state.Outputs, h.state())
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -170,8 +213,10 @@ func (m *Manager) mode(heads []*head) string {
 		return Internal
 	case panel != nil && !panel.enabled:
 		return External
-	case len(m.mirrors.Targets()) > 0:
+	case ext.mirror:
 		return Mirror
+	case slices.ContainsFunc(heads, func(h *head) bool { return h.mirror }):
+		return Custom
 	default:
 		return Extend
 	}
@@ -189,7 +234,7 @@ func (m *Manager) placement(ext *head) string {
 func (m *Manager) publish() {
 	state := m.GetState()
 	m.mu.Lock()
-	changed := state != m.published
+	changed := !reflect.DeepEqual(state, m.published)
 	m.published = state
 	m.mu.Unlock()
 	if changed {
@@ -217,10 +262,10 @@ func (m *Manager) run() {
 		}
 		m.publish()
 		if st := m.out.GetState(); m.mirrors.Available() {
-			panel := panelOf(headsOf(st))
+			panel := panelOf(m.heads(st))
 			if panel != nil && panel.enabled {
 				m.panelOff = false
-			} else if m.mode(headsOf(st)) == External {
+			} else if m.mode(m.heads(st)) == External {
 				m.panelOff = true
 			}
 			// A monitor that goes and comes back, e.g. after suspend, lost
@@ -245,8 +290,8 @@ func (m *Manager) settle() {
 
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
-	heads := headsOf(st)
-	if panel := panelOf(heads); m.panelOff && panel != nil && len(externalsOf(heads)) == 0 {
+	heads := m.heads(st)
+	if panel := panelOf(heads); m.panelOff && panel != nil && externalOf(heads) == nil {
 		// The only screen that was on is gone.
 		panel.enabled = true
 		m.restoreInto(st, heads, false)
@@ -293,7 +338,7 @@ func (m *Manager) claimSession() bool {
 // With force, every output comes on.
 func (m *Manager) restoreInto(st wlroutput.State, heads []*head, force bool) bool {
 	if applyEntries(heads, readLayout(m.layoutFile(st)), force) {
-		separate(heads)
+		connect(heads, panelOf(heads))
 		return true
 	}
 	if force {
@@ -379,7 +424,7 @@ func (m *Manager) begin() (wlroutput.State, []*head, func(), error) {
 	}
 	m.opMu.Lock()
 	st := m.out.GetState()
-	return st, headsOf(st), func() {
+	return st, m.heads(st), func() {
 		m.opMu.Unlock()
 		m.publish()
 	}, nil
@@ -415,12 +460,16 @@ func (m *Manager) Set(mode string) error {
 		for _, ext := range externals {
 			m.mirrors.Mirror(ext.out.Name, panel.out.Name)
 		}
-		if !waitFor(func() bool { return len(m.mirrors.Targets()) > 0 }) {
+		if !waitFor(func() bool { return len(m.mirrors.Targets()) == len(externals) }) {
 			return errors.New("the compositor refused to mirror")
 		}
 		return nil
 	}
 
+	// Every mirror ends below.
+	for _, h := range heads {
+		h.mirror = false
+	}
 	switch mode {
 	case Extend:
 		m.restoreInto(st, heads, true)
@@ -434,11 +483,109 @@ func (m *Manager) Set(mode string) error {
 			m.restoreInto(st, heads, true)
 		}
 		panel.enabled = false
+		m.arrange(heads)
 	default:
 		return fmt.Errorf("unknown display mode: %s", mode)
 	}
 	m.stopMirrors()
 	return m.apply(heads)
+}
+
+// SetOutput makes one external output extend, mirror the panel or turn off. The
+// panel extends or turns off.
+func (m *Manager) SetOutput(name, mode string) error {
+	st, heads, end, err := m.begin()
+	if err != nil {
+		return err
+	}
+	defer end()
+	if mode != Extend && mode != Mirror && mode != Off {
+		return fmt.Errorf("unknown display mode: %s", mode)
+	}
+	panel := panelOf(heads)
+	if panel != nil && panel.out.Name == name {
+		return m.setPanel(st, heads, mode)
+	}
+	externals := externalsOf(heads)
+	i := slices.IndexFunc(externals, func(h *head) bool { return h.out.Name == name })
+	if i < 0 {
+		return fmt.Errorf("unknown external display: %s", name)
+	}
+	ext := externals[i]
+	if ext.state().Mode == mode && (mode != Mirror || panel != nil && panel.enabled) {
+		return nil
+	}
+	if mode == Mirror && panel == nil {
+		return errors.New("no laptop screen")
+	}
+	mirrors := func() bool { return slices.Contains(m.mirrors.Targets(), name) }
+
+	if mode != Mirror {
+		if ext.mirror {
+			m.mirrors.Stop(name)
+			waitFor(func() bool { return !mirrors() })
+			ext.mirror = false
+		}
+		ext.enabled = mode == Extend
+		m.arrange(heads)
+		return m.apply(heads)
+	}
+
+	// Both have to be on first.
+	if !ext.enabled || !panel.enabled {
+		ext.enabled, panel.enabled = true, true
+		m.arrange(heads)
+		if err := m.apply(heads); err != nil {
+			return err
+		}
+	}
+	m.mirrors.Mirror(name, panel.out.Name)
+	if !waitFor(mirrors) {
+		return errors.New("the compositor refused to mirror")
+	}
+	// It left the layout, which may leave a gap.
+	ext.mirror = true
+	if tidy(heads) {
+		return nil
+	}
+	m.arrange(heads)
+	return m.apply(heads)
+}
+
+// setPanel turns the panel on or off and leaves the other outputs on or off.
+func (m *Manager) setPanel(st wlroutput.State, heads []*head, mode string) error {
+	panel := panelOf(heads)
+	switch {
+	case mode == Mirror:
+		return errors.New("the laptop screen can't mirror itself")
+	case panel.state().Mode == mode:
+		return nil
+	case mode == Off:
+		if externalOf(heads) == nil {
+			return errors.New("this would turn every display off")
+		}
+		// Mirrors have nothing left to show, so they extend.
+		m.stopMirrors()
+		for _, h := range heads {
+			h.mirror = false
+		}
+		panel.enabled = false
+	default:
+		// Its saved place, without turning the others on.
+		m.restoreInto(st, heads, true)
+		for _, h := range heads {
+			h.enabled = h.out.Enabled || h == panel
+		}
+	}
+	m.arrange(heads)
+	return m.apply(heads)
+}
+
+// arrange places the outputs anew if they overlap or have gaps.
+func (m *Manager) arrange(heads []*head) {
+	if ext := externalOf(heads); ext != nil && !tidy(heads) {
+		place(heads, m.placement(ext))
+	}
 }
 
 // Toggle switches between mirror and extend.
@@ -467,10 +614,46 @@ func (m *Manager) SetPlacement(where string) error {
 		return err
 	}
 	// Moving a mirroring output would end the mirror. Extend places it later.
-	if len(m.mirrors.Targets()) > 0 {
+	if ext.mirror {
 		return nil
 	}
 	place(heads, where)
+	if err := m.apply(heads); err != nil {
+		return err
+	}
+	return m.save(heads)
+}
+
+// SetPosition moves one output, in layout coordinates, and keeps the others
+// reachable.
+func (m *Manager) SetPosition(name string, x, y int32) error {
+	_, heads, end, err := m.begin()
+	if err != nil {
+		return err
+	}
+	defer end()
+	shown := slices.DeleteFunc(slices.Clone(heads), func(h *head) bool { return !h.enabled || h.mirror })
+	i := slices.IndexFunc(shown, func(h *head) bool { return h.out.Name == name })
+	if i < 0 {
+		return fmt.Errorf("%s is not part of the layout", name)
+	}
+	moved := shown[i]
+	moved.x, moved.y = x, y
+	if slices.ContainsFunc(shown, func(h *head) bool { return h != moved && h.overlaps(moved) }) {
+		return errors.New("displays can't overlap")
+	}
+	// The moved output gives way if it touches nothing.
+	if anchor := slices.IndexFunc(shown, func(h *head) bool { return h != moved }); anchor >= 0 {
+		connect(heads, shown[anchor])
+	}
+	minX, minY := moved.x, moved.y
+	for _, h := range shown {
+		minX, minY = min(minX, h.x), min(minY, h.y)
+	}
+	for _, h := range shown {
+		h.x -= minX
+		h.y -= minY
+	}
 	if err := m.apply(heads); err != nil {
 		return err
 	}
@@ -495,9 +678,7 @@ func (m *Manager) SetMode(id string) error {
 	}
 	m.arm(heads, id)
 	ext.mode = mode
-	if len(m.mirrors.Targets()) == 0 {
-		place(heads, m.placement(ext))
-	}
+	place(heads, m.placement(ext))
 	if err := m.apply(heads); err != nil {
 		m.logError("revert", m.revert())
 		return err
@@ -611,20 +792,16 @@ func (m *Manager) revert() error {
 	}
 	// The file stays until the layout is back.
 	defer m.takePending()
-	heads := headsOf(m.out.GetState())
+	heads := m.heads(m.out.GetState())
 	if !applyEntries(heads, p.Layout, false) {
 		return nil
 	}
 	return m.apply(heads)
 }
 
-// save remembers the layout for this set of monitors. Outputs that are off
-// keep their last saved settings, so turning them on restores them.
+// save remembers the layout for this set of monitors. Outputs that are off or
+// mirror keep their last saved settings, so extending onto them restores them.
 func (m *Manager) save(heads []*head) error {
-	// A mirroring output reports the position it had before.
-	if len(m.mirrors.Targets()) > 0 {
-		return nil
-	}
 	var st wlroutput.State
 	for _, h := range heads {
 		st.Outputs = append(st.Outputs, h.out)
@@ -633,8 +810,8 @@ func (m *Manager) save(heads []*head) error {
 	entries := entriesOf(heads)
 	for _, old := range readLayout(path) {
 		for i := range entries {
-			if entries[i].ID == old.ID && !entries[i].Enabled {
-				old.Enabled = false
+			if entries[i].ID == old.ID && (heads[i].mirror || !heads[i].enabled) {
+				old.Enabled = heads[i].enabled
 				entries[i] = old
 			}
 		}
@@ -647,7 +824,7 @@ func (m *Manager) save(heads []*head) error {
 		return err
 	}
 	panel, ext := panelOf(heads), externalOf(heads)
-	if panel == nil || !panel.enabled || ext == nil {
+	if panel == nil || !panel.enabled || ext == nil || ext.mirror {
 		return nil
 	}
 	where := "right"

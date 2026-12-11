@@ -1,6 +1,7 @@
 package displaymode
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/duxlabs-dev/dux-go/ipc"
@@ -26,6 +27,18 @@ func HandleRequest(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
 		err = m.SetMode(value)
 	case "displaymode.setPlacement":
 		err = m.SetPlacement(value)
+	case "displaymode.setOutput":
+		output, _ := req.Get[string]("output")
+		err = m.SetOutput(output, value)
+	case "displaymode.setPosition":
+		output, _ := req.Get[string]("output")
+		x, okX := req.Get[float64]("x")
+		y, okY := req.Get[float64]("y")
+		if !okX || !okY {
+			err = errors.New("missing x or y")
+			break
+		}
+		err = m.SetPosition(output, int32(x), int32(y))
 	case "displaymode.arm":
 		err = m.Arm()
 	case "displaymode.confirm":

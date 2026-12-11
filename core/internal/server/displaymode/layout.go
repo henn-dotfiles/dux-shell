@@ -43,6 +43,8 @@ type head struct {
 	transform int32
 	scale     float64
 	sync      uint32
+	// Mirrors the panel, so it has no place in the layout
+	mirror bool
 }
 
 func headsOf(st wlroutput.State) []*head {
@@ -85,14 +87,20 @@ func externalsOf(heads []*head) []*head {
 	return slices.DeleteFunc(slices.Clone(heads), (*head).internal)
 }
 
-// externalOf returns the external output that modes and placement apply to.
+// externalOf returns the external output that modes and placement apply to: one
+// that mirrors only if none extends.
 func externalOf(heads []*head) *head {
+	var mirror *head
 	for _, h := range externalsOf(heads) {
-		if h.enabled {
+		switch {
+		case !h.enabled:
+		case !h.mirror:
 			return h
+		case mirror == nil:
+			mirror = h
 		}
 	}
-	return nil
+	return mirror
 }
 
 func orNull(s string) string {
@@ -211,6 +219,10 @@ func applyEntries(heads []*head, saved []entry, force bool) bool {
 	on := false
 	saved = slices.Clone(saved)
 	for _, h := range heads {
+		// Changing an output that mirrors would end the mirror.
+		if h.mirror {
+			continue
+		}
 		i := slices.IndexFunc(saved, func(e entry) bool { return e.ID == monitorID(h.out) })
 		if i < 0 {
 			continue
@@ -281,7 +293,11 @@ func (h *head) usableMode() *wlroutput.OutputMode {
 // so for left and above the panel moves instead of the external output.
 func place(heads []*head, where string) {
 	panel, ext := panelOf(heads), externalOf(heads)
-	if panel == nil || !panel.enabled || ext == nil {
+	if ext == nil || ext.mirror {
+		return
+	}
+	if panel == nil || !panel.enabled {
+		connect(heads, ext)
 		return
 	}
 	panel.x, panel.y, ext.x, ext.y = 0, 0, 0, 0
@@ -293,7 +309,7 @@ func place(heads []*head, where string) {
 	default:
 		ext.x, _ = panel.logicalSize()
 	}
-	separate(heads)
+	connect(heads, panel, ext)
 }
 
 func (h *head) overlaps(o *head) bool {
@@ -302,28 +318,71 @@ func (h *head) overlaps(o *head) bool {
 	return h.x < o.x+ow && o.x < h.x+w && h.y < o.y+oht && o.y < h.y+ht
 }
 
-// separate moves further external outputs that overlap another output to the
-// right of all others. Placement only covers the panel and one external output.
-func separate(heads []*head) {
-	var placed []*head
-	for _, h := range []*head{panelOf(heads), externalOf(heads)} {
-		if h != nil && h.enabled {
-			placed = append(placed, h)
+func (h *head) touches(o *head) bool {
+	w, ht := h.logicalSize()
+	ow, oht := o.logicalSize()
+	return h.x <= o.x+ow && o.x <= h.x+w && h.y <= o.y+oht && o.y <= h.y+ht
+}
+
+// tidy reports whether the pointer can reach every output and none overlap.
+func tidy(heads []*head) bool {
+	var left []*head
+	for _, h := range heads {
+		if h.enabled && !h.mirror {
+			left = append(left, h)
 		}
 	}
-	for _, h := range externalsOf(heads) {
-		if !h.enabled || slices.Contains(placed, h) {
-			continue
+	for i, h := range left {
+		if slices.ContainsFunc(left[i+1:], h.overlaps) {
+			return false
 		}
-		if slices.ContainsFunc(placed, h.overlaps) {
-			h.x, h.y = 0, 0
-			for _, o := range placed {
-				w, _ := o.logicalSize()
-				h.x = max(h.x, o.x+w)
+	}
+	if len(left) == 0 {
+		return true
+	}
+	reached := left[:1:1]
+	left = slices.Clone(left[1:])
+	for i := 0; i < len(reached); i++ {
+		for j := len(left) - 1; j >= 0; j-- {
+			if reached[i].touches(left[j]) {
+				reached = append(reached, left[j])
+				left = slices.Delete(left, j, j+1)
 			}
 		}
-		placed = append(placed, h)
 	}
+	return len(left) == 0
+}
+
+// connect makes the pointer reach every output: one that overlaps the others or
+// touches none of them goes to their right. The fixed outputs stay.
+func connect(heads []*head, fixed ...*head) {
+	var placed, left []*head
+	for _, h := range heads {
+		switch {
+		case !h.enabled || h.mirror:
+		case slices.Contains(fixed, h):
+			placed = append(placed, h)
+		default:
+			left = append(left, h)
+		}
+	}
+	for len(left) > 0 {
+		i := slices.IndexFunc(left, func(h *head) bool {
+			return len(placed) == 0 || slices.ContainsFunc(placed, h.touches) && !slices.ContainsFunc(placed, h.overlaps)
+		})
+		if i < 0 {
+			i = 0
+			end := slices.MaxFunc(placed, func(a, b *head) int { return cmp.Compare(a.right(), b.right()) })
+			left[i].x, left[i].y = end.right(), end.y
+		}
+		placed = append(placed, left[i])
+		left = slices.Delete(left, i, i+1)
+	}
+}
+
+func (h *head) right() int32 {
+	w, _ := h.logicalSize()
+	return h.x + w
 }
 
 func (h *head) config() wlroutput.HeadConfig {
