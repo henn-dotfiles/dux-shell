@@ -142,7 +142,7 @@ Singleton {
     // Workspaces on the external display (labwc with <desktops perOutput="yes">).
     readonly property var externalWorkspaces: SessionData.externalDisplayWorkspaces
     readonly property var internalScreen: Quickshell.screens.find(s => _isInternal(s.name)) || null
-    readonly property var externalScreen: Quickshell.screens.find(s => !_isInternal(s.name)) || null
+    readonly property var externalScreen: Quickshell.screens.find(s => s.name === external) || Quickshell.screens.find(s => !_isInternal(s.name)) || null
     readonly property var _internalProjection: internalScreen ? WindowManager.screenProjection(internalScreen) : null
     readonly property var _externalProjection: externalScreen ? WindowManager.screenProjection(externalScreen) : null
     readonly property bool canBindWorkspaces: supported && !!_internalProjection && !!_externalProjection && WindowManager.windowsets.some(w => w.canSetProjection)

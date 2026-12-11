@@ -293,6 +293,7 @@ func (m *Manager) claimSession() bool {
 // With force, every output comes on.
 func (m *Manager) restoreInto(st wlroutput.State, heads []*head, force bool) bool {
 	if applyEntries(heads, readLayout(m.layoutFile(st)), force) {
+		separate(heads)
 		return true
 	}
 	if force {
