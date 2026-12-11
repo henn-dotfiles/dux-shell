@@ -1823,7 +1823,8 @@ func checkGreetdSession(configPath string) []checkResult {
 	warn := func(message string) []checkResult {
 		return []checkResult{{catServices, "Greeter session", statusWarn, message, greeterLuaHint(), doctorDocsURL + "#services"}}
 	}
-	if bin, err := exec.LookPath(fields[0]); err == nil && isLegacyWrapperScript(bin) {
+	// The old wrapper was itself named dms-greeter; other scripts are custom launchers.
+	if bin, err := exec.LookPath(fields[0]); err == nil && filepath.Base(bin) == "dms-greeter" && isLegacyWrapperScript(bin) {
 		return warn("greetd runs a pre-1.6 greeter wrapper script")
 	}
 	if !strings.EqualFold(greeterFlagValue(fields, "--command"), "hyprland") {

@@ -534,6 +534,10 @@ func TestCheckGreetdSession(t *testing.T) {
 	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	launcher := filepath.Join(dir, "dms-greeter-labwc")
+	if err := os.WriteFile(launcher, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	hyprlang := filepath.Join(dir, "dms-hypr.conf")
 	if err := os.WriteFile(hyprlang, []byte("# see hl.dsp docs\nexec-once = waybar\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -547,6 +551,7 @@ func TestCheckGreetdSession(t *testing.T) {
 		warn    bool
 	}{
 		"pre-1.6 wrapper":           {wrapper + " --command niri", true},
+		"custom launcher script":    {launcher + " --command labwc", false},
 		"hyprlang greeter config":   {"dux-greeter --command hyprland -C " + hyprlang, true},
 		"hyprlang via --config=":    {"dux-greeter --command hyprland --config='" + hyprlang + "'", true},
 		"lua content in a .conf":    {"dux-greeter --command hyprland -C " + luaConf, false},
