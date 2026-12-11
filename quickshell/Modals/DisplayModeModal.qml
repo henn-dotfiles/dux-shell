@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell.WindowManager
 import qs.Common
 import qs.Modals.Common
+import qs.Modules.Settings.DisplayConfig
 import qs.Services
 import qs.DCommon.Widgets
 
@@ -15,24 +16,7 @@ DModal {
     property int selectedIndex: 0
     property string selectedResolution: ""
     property int revertCountdown: 0
-
-    readonly property var placements: [
-        {
-            "key": "left",
-            "label": I18n.tr("Left"),
-            "icon": "arrow_back"
-        },
-        {
-            "key": "above",
-            "label": I18n.tr("Above"),
-            "icon": "arrow_upward"
-        },
-        {
-            "key": "right",
-            "label": I18n.tr("Right"),
-            "icon": "arrow_forward"
-        }
-    ]
+    property real contentHeight: 530
 
     readonly property var output: WlrOutputService.outputs.find(o => o.name === DisplayModeService.external) ?? null
     readonly property string currentMode: output?.currentMode ? modeId(output.currentMode) : ""
@@ -61,9 +45,24 @@ DModal {
     readonly property var workspaceList: WindowManager.windowsets.filter(w => w.shouldDisplay !== false).sort((a, b) => a.name.localeCompare(b.name, undefined, {
             "numeric": true
         }))
-    readonly property int workspaceRows: Math.max(1, Math.ceil(workspaceList.length / 6))
-    readonly property int workspaceSectionHeight: DisplayModeService.canBindWorkspaces ? Theme.spacingL + Theme.fontSizeSmall * 3 + Theme.spacingS * 2 + workspaceRows * 36 + (workspaceRows - 1) * Theme.spacingS + 8 : 0
-
+    readonly property var outputChoices: [
+        {
+            "key": "extend",
+            "label": I18n.tr("Extend")
+        },
+        {
+            "key": "mirror",
+            "label": I18n.tr("Mirror")
+        },
+        {
+            "key": "off",
+            "label": I18n.tr("Off")
+        }
+    ]
+    // With several displays: which one the resolution applies to
+    readonly property string targetSuffix: severalExternals ? " (" + (output?.model || DisplayModeService.external) + ")" : ""
+    readonly property bool severalExternals: DisplayModeService.outputs.filter(o => !o.internal).length > 1
+    readonly property bool showOutputs: severalExternals && DisplayModeService.pendingMode === ""
     // The id the DMS server uses: refresh is in mHz
     function modeId(m) {
         return m.width + "x" + m.height + "@" + (m.refresh / 1000) + "Hz";
@@ -95,14 +94,7 @@ DModal {
     keepPopoutsOpen: true
     shouldBeVisible: false
     modalWidth: 540
-    modalHeight: {
-        const mode = DisplayModeService.mode;
-        if (mode === "none" || mode === "internal")
-            return 226;
-        if (mode === "external")
-            return 530 - (Theme.fontSizeSmall + Theme.spacingS + 40 + Theme.spacingL);
-        return 530 + (mode === "extend" ? workspaceSectionHeight : 0);
-    }
+    modalHeight: Math.min(contentHeight, screenHeight - Theme.spacingXL * 2)
     enableShadow: true
     onBackgroundClicked: close()
 
@@ -180,13 +172,20 @@ DModal {
     }
 
     content: Component {
-        Item {
+        DFlickable {
             anchors.fill: parent
+            clip: true
+            contentHeight: root.contentHeight
+            interactive: contentHeight > height
 
             Column {
-                anchors.fill: parent
-                anchors.margins: Theme.spacingL
+                x: Theme.spacingL
+                y: Theme.spacingL
+                width: parent.width - Theme.spacingL * 2
                 spacing: Theme.spacingL
+
+                onImplicitHeightChanged: root.contentHeight = implicitHeight + Theme.spacingL * 2
+                Component.onCompleted: root.contentHeight = implicitHeight + Theme.spacingL * 2
 
                 Column {
                     width: parent.width
@@ -224,7 +223,7 @@ DModal {
                             readonly property bool isActive: DisplayModeService.mode === modelData.key
 
                             width: (parent.width - Theme.spacingM * (DisplayModeService.modes.length - 1)) / DisplayModeService.modes.length
-                            height: 120
+                            height: 100
                             radius: Theme.cornerRadius
                             opacity: root.hasExternal ? 1 : 0.4
                             color: {
@@ -270,16 +269,89 @@ DModal {
                     }
                 }
 
+                Column {
+                    width: parent.width
+                    spacing: Theme.spacingS
+                    visible: root.showOutputs
+
+                    StyledText {
+                        text: I18n.tr("Each display")
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceTextMedium
+                    }
+
+                    Repeater {
+                        model: DisplayModeService.outputs
+
+                        Row {
+                            id: outputRow
+                            required property var modelData
+
+                            width: parent.width
+                            spacing: Theme.spacingS
+
+                            StyledText {
+                                width: parent.width - (100 + Theme.spacingS) * root.outputChoices.length
+                                height: 36
+                                text: outputRow.modelData.internal ? I18n.tr("Laptop screen") : outputRow.modelData.model || outputRow.modelData.name
+                                font.pixelSize: Theme.fontSizeMedium
+                                color: Theme.surfaceText
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+
+                            Repeater {
+                                model: root.outputChoices
+
+                                Rectangle {
+                                    id: outputChoice
+                                    required property var modelData
+
+                                    readonly property bool isActive: outputRow.modelData.mode === modelData.key
+
+                                    width: 100
+                                    height: 36
+                                    // Keeps its place, so the buttons line up
+                                    opacity: enabled ? 1 : 0
+                                    enabled: !outputRow.modelData.internal || modelData.key !== "mirror"
+                                    radius: Theme.cornerRadius
+                                    color: isActive ? Theme.selectedContainer : outputMouse.containsMouse ? Theme.primaryHoverLight : Theme.floatingWindowNestedSurface
+
+                                    StyledText {
+                                        anchors.centerIn: parent
+                                        text: outputRow.modelData.internal && outputChoice.modelData.key === "extend" ? I18n.tr("On") : outputChoice.modelData.label
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        color: outputChoice.isActive ? Theme.onSelectedContainer : Theme.surfaceText
+                                    }
+
+                                    MouseArea {
+                                        id: outputMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            // The dialog may be on the screen that turns off
+                                            if (outputChoice.modelData.key === "off")
+                                                root.close();
+                                            DisplayModeService.setOutput(outputRow.modelData.name, outputChoice.modelData.key);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Row {
                     width: parent.width
-                    height: 170
+                    height: 130
                     spacing: Theme.spacingM
                     visible: DisplayModeService.mode !== "none" && DisplayModeService.mode !== "internal" && DisplayModeService.pendingMode === ""
 
                     Repeater {
                         model: [
                             {
-                                "title": I18n.tr("Resolution"),
+                                "title": I18n.tr("Resolution") + root.targetSuffix,
                                 "rate": false
                             },
                             {
@@ -303,7 +375,7 @@ DModal {
 
                             ListView {
                                 width: parent.width
-                                height: 170 - Theme.fontSizeSmall - Theme.spacingL
+                                height: 130 - Theme.fontSizeSmall - Theme.spacingL
                                 clip: true
                                 spacing: 2
                                 model: modeColumn.modelData.rate ? root.refreshRates : root.resolutions
@@ -348,7 +420,7 @@ DModal {
                 Column {
                     width: parent.width
                     spacing: Theme.spacingS
-                    visible: DisplayModeService.mode !== "none" && DisplayModeService.mode !== "internal" && DisplayModeService.mode !== "external" && DisplayModeService.pendingMode === ""
+                    visible: DisplayModeService.pendingMode === "" && DisplayModeService.mode !== "none" && monitorCanvas.filteredOutputs.length > 1
 
                     StyledText {
                         text: I18n.tr("Monitor Placement")
@@ -356,59 +428,18 @@ DModal {
                         color: Theme.surfaceTextMedium
                     }
 
-                    Row {
+                    MonitorCanvas {
+                        id: monitorCanvas
                         width: parent.width
-                        spacing: Theme.spacingM
-
-                        Repeater {
-                            model: root.placements
-
-                            Rectangle {
-                                id: placementButton
-                                required property var modelData
-
-                                readonly property bool isActive: DisplayModeService.placement === modelData.key
-
-                                width: (parent.width - Theme.spacingM * 2) / 3
-                                height: 40
-                                radius: Theme.cornerRadius
-                                color: isActive ? Theme.selectedContainer : placementMouse.containsMouse ? Theme.primaryHoverLight : Theme.floatingWindowNestedSurface
-
-                                Row {
-                                    anchors.centerIn: parent
-                                    spacing: Theme.spacingXS
-
-                                    DIcon {
-                                        name: placementButton.modelData.icon
-                                        size: Theme.iconSize - 4
-                                        color: placementButton.isActive ? Theme.accentOnSelectedContainer : Theme.surfaceText
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-
-                                    StyledText {
-                                        text: placementButton.modelData.label
-                                        font.pixelSize: Theme.fontSizeSmall
-                                        color: placementButton.isActive ? Theme.onSelectedContainer : Theme.surfaceText
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: placementMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: DisplayModeService.setPlacement(placementButton.modelData.key)
-                                }
-                            }
-                        }
+                        height: 190
+                        applyOnDrop: true
                     }
                 }
 
                 Column {
                     width: parent.width
                     spacing: Theme.spacingS
-                    visible: DisplayModeService.mode === "extend" && DisplayModeService.pendingMode === "" && DisplayModeService.canBindWorkspaces
+                    visible: (DisplayModeService.mode === "extend" || DisplayModeService.mode === "custom") && DisplayModeService.pendingMode === "" && DisplayModeService.canBindWorkspaces
 
                     StyledText {
                         text: I18n.tr("Workspaces on External Display")

@@ -412,16 +412,20 @@ Singleton {
         return "";
     }
 
+    // The laptop screen, else a real monitor rather than a virtual one. The first
+    // screen is whichever has been on the longest.
+    readonly property var mainScreen: Quickshell.screens.find(s => /^(eDP|LVDS|DSI)/.test(s.name)) ?? Quickshell.screens.find(s => /^(HDMI|DP|DVI|VGA)/.test(s.name)) ?? Quickshell.screens[0] ?? null
+
     function getFocusedScreen() {
         const screenName = getFocusedScreenName();
         if (!screenName)
-            return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+            return mainScreen;
 
         for (let i = 0; i < Quickshell.screens.length; i++) {
             if (Quickshell.screens[i].name === screenName)
                 return Quickshell.screens[i];
         }
-        return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+        return mainScreen;
     }
 
     Timer {

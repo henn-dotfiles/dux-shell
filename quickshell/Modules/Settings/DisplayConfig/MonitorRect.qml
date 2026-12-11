@@ -12,6 +12,7 @@ Rectangle {
     required property real canvasScaleFactor
     required property point canvasOffset
 
+    property bool applyOnDrop: false
     property bool isConnected: outputData?.connected ?? false
     property bool isDragging: false
     property point originalLogical: Qt.point(0, 0)
@@ -148,6 +149,13 @@ Rectangle {
 
             if (finalX === root.originalLogical.x && finalY === root.originalLogical.y)
                 return;
+
+            if (root.applyOnDrop) {
+                DisplayConfigState.backendUpdateOutputPosition(root.outputName, finalX, finalY);
+                // The server may place it elsewhere
+                DisplayModeService.setPosition(root.outputName, finalX, finalY, () => WlrOutputService.requestState());
+                return;
+            }
 
             DisplayConfigState.initOriginalOutputs();
             DisplayConfigState.backendUpdateOutputPosition(root.outputName, finalX, finalY);

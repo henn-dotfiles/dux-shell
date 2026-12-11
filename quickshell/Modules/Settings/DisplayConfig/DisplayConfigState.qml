@@ -1823,10 +1823,15 @@ Singleton {
         return false;
     }
 
+    // Off or mirroring outputs have no place in the layout (henn labwc).
+    function isOutsideLayout(outputName) {
+        return serverLayouts && (outputs[outputName]?.enabled === false || DisplayModeService.outputs.some(o => o.name === outputName && o.mode === "mirror"));
+    }
+
     function canvasLayout() {
         const disabled = {};
         for (const name in outputs) {
-            if (isOutputDisabled(name))
+            if (isOutputDisabled(name) || isOutsideLayout(name))
                 disabled[name] = true;
         }
         return {

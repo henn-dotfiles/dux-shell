@@ -15,15 +15,15 @@ Singleton {
     readonly property var log: Log.scoped("DisplayModeService")
 
     property bool supported: false
-    // One of: none, extend, mirror, internal, external
+    // One of: none, extend, mirror, internal, external, custom (some mirror, others extend)
     property string mode: "none"
-    // Name of the output that modes and placement apply to
+    // Name of the output that resolution and refresh rate apply to
     property string external: ""
-    // One of: left, above, right
-    property string placement: "right"
     // Resolution waiting for confirmation, and when it reverts (Unix ms)
     property string pendingMode: ""
     property double revertAt: 0
+    // The laptop screen and external displays: name, model, mode (extend, mirror or off) and internal
+    property var outputs: []
 
     readonly property var modes: [
         {
@@ -61,15 +61,15 @@ Singleton {
         supported = state.supported;
         mode = state.mode;
         external = state.external;
-        placement = state.placement;
         pendingMode = state.pendingMode;
         revertAt = state.revertAt;
+        outputs = state.outputs ?? [];
     }
 
-    function _send(method, value, callback) {
-        DMSService.sendRequest("displaymode." + method, {
+    function _send(method, value, callback, params) {
+        DMSService.sendRequest("displaymode." + method, Object.assign({
             "value": value ?? ""
-        }, response => {
+        }, params), response => {
             if (response?.error) {
                 log.warn(method, "failed:", response.error);
                 ToastService.showWarning(response.error.charAt(0).toUpperCase() + response.error.slice(1));
@@ -83,6 +83,12 @@ Singleton {
         _send("set", key);
     }
 
+    function setOutput(name, key) {
+        _send("setOutput", key, null, {
+            "output": name
+        });
+    }
+
     function toggleMirror() {
         _send("toggle");
     }
@@ -91,8 +97,13 @@ Singleton {
         _send("setMode", id);
     }
 
-    function setPlacement(key) {
-        _send("setPlacement", key);
+    // In layout coordinates
+    function setPosition(name, x, y, callback) {
+        _send("setPosition", "", callback, {
+            "output": name,
+            "x": x,
+            "y": y
+        });
     }
 
     function arm(callback) {
@@ -151,6 +162,16 @@ Singleton {
     on_ExternalProjectionChanged: workspaceTimer.restart()
     onCanBindWorkspacesChanged: workspaceTimer.restart()
 
+    // External displays that already had their workspaces
+    property var _settledScreens: []
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            workspaceTimer.restart();
+        }
+    }
+
     function _isInternal(name) {
         return /^(eDP|LVDS|DSI)/.test(name);
     }
@@ -172,10 +193,22 @@ Singleton {
         SessionData.saveSettings();
     }
 
-    // Puts the saved workspaces on the external display, e.g. after it is plugged in.
+    // Puts the saved workspaces on the external display after it is plugged in. Not on
+    // one that only became the external display because another was turned off or
+    // mirrors: it keeps its own.
     // Workspaces labwc placed there on its own go back to the laptop screen.
     function _applyWorkspaces() {
-        if (!canBindWorkspaces || externalWorkspaces.length === 0)
+        const present = Quickshell.screens.map(s => s.name).filter(n => !_isInternal(n));
+        if (!canBindWorkspaces) {
+            _settledScreens = _settledScreens.filter(n => present.includes(n));
+            return;
+        }
+        if (externalWorkspaces.length === 0)
+            return;
+        const isNew = !_settledScreens.includes(externalScreen.name);
+        _settledScreens = present;
+        // After a restart every display looks new, also one that only stands in.
+        if (!isNew || outputs.some(o => !o.internal && o.mode !== "extend"))
             return;
         const all = WindowManager.windowsets.filter(w => w.canSetProjection);
         const extra = all.filter(w => !externalWorkspaces.includes(w.name) && isOnExternal(w));

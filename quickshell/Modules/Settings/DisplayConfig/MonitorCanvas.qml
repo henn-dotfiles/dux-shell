@@ -7,6 +7,8 @@ import qs.Modules.Settings.Widgets
 Rectangle {
     id: root
 
+    // Apply a move when the monitor is dropped, instead of leaving it pending
+    property bool applyOnDrop: false
     property string draggingOutput: ""
     readonly property bool identifyActive: draggingOutput !== "" || identifyButton.pressed
 
@@ -20,6 +22,8 @@ Rectangle {
             const isConnected = od?.connected ?? false;
             if (!isConnected)
                 return SettingsData.displayShowDisconnected;
+            if (DisplayConfigState.isOutsideLayout(k))
+                return false;
             if (CompositorService.isHyprland && DisplayConfigState.getHyprlandSetting(od, k, "disabled", false))
                 return false;
             if (CompositorService.isNiri && (DisplayConfigState.getNiriSetting(od, k, "disabled", false) || DisplayConfigState.isNiriOutputLeased(od, k)))
@@ -89,6 +93,7 @@ Rectangle {
             delegate: MonitorRect {
                 required property string modelData
                 outputName: modelData
+                applyOnDrop: root.applyOnDrop
                 outputData: DisplayConfigState.allOutputs[modelData]
                 canvasScaleFactor: canvas.scaleFactor
                 canvasOffset: canvas.offset
@@ -106,6 +111,7 @@ Rectangle {
 
     DActionButton {
         id: identifyButton
+        visible: !root.applyOnDrop
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: Theme.spacingS

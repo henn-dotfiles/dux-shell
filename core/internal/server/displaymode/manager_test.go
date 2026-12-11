@@ -3,6 +3,7 @@ package displaymode
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,10 +48,16 @@ func (f *fakeOutputs) get(name string) *wlroutput.Output {
 
 type fakeMirrors struct{ targets []string }
 
-func (f *fakeMirrors) Available() bool         { return true }
-func (f *fakeMirrors) Targets() []string       { return f.targets }
-func (f *fakeMirrors) Mirror(target, _ string) { f.targets = []string{target} }
-func (f *fakeMirrors) Stop(string)             { f.targets = nil }
+func (f *fakeMirrors) Available() bool   { return true }
+func (f *fakeMirrors) Targets() []string { return f.targets }
+func (f *fakeMirrors) Mirror(target, _ string) {
+	if !slices.Contains(f.targets, target) {
+		f.targets = append(f.targets, target)
+	}
+}
+func (f *fakeMirrors) Stop(target string) {
+	f.targets = slices.DeleteFunc(slices.Clone(f.targets), func(t string) bool { return t == target })
+}
 
 func setup(t *testing.T) (*Manager, *fakeOutputs) {
 	t.Setenv("WAYLAND_DISPLAY", "wayland-test")
@@ -183,4 +190,143 @@ func TestThirdOutputDoesNotOverlap(t *testing.T) {
 	assert.True(t, out.get("PHONE").Enabled)
 	assert.Equal(t, int32(3840), out.get("PHONE").X)
 	assert.Equal(t, "HDMI-A-1", m.GetState().External)
+}
+
+func TestSetOutput(t *testing.T) {
+	m, out := setup(t)
+	full := wlroutput.OutputMode{Width: 1920, Height: 1080, Refresh: 60000, ID: 3}
+	out.state.Outputs = append(out.state.Outputs, wlroutput.Output{
+		Name: "PHONE", Enabled: true, X: 3840, Scale: 1, CurrentMode: &full, Modes: []wlroutput.OutputMode{full},
+	})
+	modes := func() map[string]string {
+		byName := make(map[string]string)
+		for _, o := range m.GetState().Outputs {
+			if !o.Internal {
+				byName[o.Name] = o.Mode
+			}
+		}
+		return byName
+	}
+
+	// HDMI sat between the panel and the phone: the phone closes the gap.
+	require.NoError(t, m.SetOutput("HDMI-A-1", Mirror))
+	assert.Equal(t, map[string]string{"HDMI-A-1": Mirror, "PHONE": Extend}, modes())
+	assert.Equal(t, Custom, m.GetState().Mode)
+	assert.Equal(t, "PHONE", m.GetState().External)
+	assert.Equal(t, int32(1920), out.get("PHONE").X)
+
+	// Other changes don't touch the mirror.
+	hdmi := *out.get("HDMI-A-1")
+	require.NoError(t, m.SetPlacement("above"))
+	require.NoError(t, m.SetOutput("PHONE", Off))
+	require.NoError(t, m.SetOutput("PHONE", Extend))
+	m.settledSet, m.unsettled = "other", true
+	m.settle()
+	assert.Equal(t, hdmi, *out.get("HDMI-A-1"))
+	assert.Equal(t, map[string]string{"HDMI-A-1": Mirror, "PHONE": Extend}, modes())
+
+	// Extending again leaves no overlap.
+	require.NoError(t, m.SetOutput("HDMI-A-1", Extend))
+	assert.Equal(t, Extend, m.GetState().Mode)
+	assert.True(t, tidy(headsOf(out.GetState())))
+
+	require.NoError(t, m.SetOutput("PHONE", Mirror))
+	require.NoError(t, m.SetOutput("HDMI-A-1", Mirror))
+	assert.Equal(t, Mirror, m.GetState().Mode)
+	require.NoError(t, m.Set(Extend))
+	assert.Equal(t, map[string]string{"HDMI-A-1": Extend, "PHONE": Extend}, modes())
+
+	// Mirroring turns the laptop screen on.
+	require.NoError(t, m.Set(External))
+	require.NoError(t, m.SetOutput("PHONE", Mirror))
+	assert.True(t, out.get("eDP-1").Enabled)
+	assert.Error(t, m.SetOutput("eDP-1", Mirror))
+	assert.Error(t, m.SetOutput("PHONE", "upside-down"))
+}
+
+func TestSetPosition(t *testing.T) {
+	m, out := setup(t)
+	full := wlroutput.OutputMode{Width: 1920, Height: 1080, Refresh: 60000, ID: 3}
+	out.state.Outputs = append(out.state.Outputs, wlroutput.Output{
+		Name: "PHONE", Enabled: true, X: 3840, Scale: 1, CurrentMode: &full, Modes: []wlroutput.OutputMode{full},
+	})
+	at := func(name string) [2]int32 { return [2]int32{out.get(name).X, out.get(name).Y} }
+
+	// Negative coordinates are shifted back, and the layout is saved.
+	require.NoError(t, m.SetPosition("PHONE", -1920, 0))
+	assert.Equal(t, [2]int32{0, 0}, at("PHONE"))
+	assert.Equal(t, [2]int32{1920, 0}, at("eDP-1"))
+	assert.Equal(t, [2]int32{3840, 0}, at("HDMI-A-1"))
+	assert.Len(t, readLayout(m.layoutFile(out.GetState())), 3)
+
+	// Moving the one in the middle away doesn't strand another.
+	require.NoError(t, m.SetPosition("eDP-1", 3840, 1080))
+	assert.True(t, tidy(headsOf(out.GetState())))
+	// Nor does dropping one far away.
+	require.NoError(t, m.SetPosition("PHONE", 9000, 9000))
+	assert.True(t, tidy(headsOf(out.GetState())))
+
+	before := out.GetState()
+	assert.Error(t, m.SetPosition("PHONE", at("eDP-1")[0]+5, at("eDP-1")[1]+5))
+	assert.Equal(t, before, out.GetState())
+
+	// A mirror takes no part, and its saved settings survive.
+	require.NoError(t, m.SetOutput("HDMI-A-1", Mirror))
+	require.NoError(t, m.SetPosition("PHONE", at("eDP-1")[0], at("eDP-1")[1]-1080))
+	assert.Equal(t, Mirror, m.GetState().Outputs[1].Mode)
+	assert.Error(t, m.SetPosition("HDMI-A-1", 0, 0))
+	for _, e := range readLayout(m.layoutFile(out.GetState())) {
+		assert.True(t, e.Enabled, e.ID)
+	}
+	require.NoError(t, m.Set(Extend))
+	assert.True(t, tidy(headsOf(out.GetState())))
+}
+
+func TestPanelOff(t *testing.T) {
+	m, out := setup(t)
+	full := wlroutput.OutputMode{Width: 1920, Height: 1080, Refresh: 60000, ID: 3}
+	// HDMI above the panel, the phone right of the panel: without it they don't touch.
+	out.get("HDMI-A-1").X = 0
+	out.get("eDP-1").X, out.get("eDP-1").Y = 212, 1080
+	out.state.Outputs = append(out.state.Outputs, wlroutput.Output{
+		Name: "PHONE", Enabled: true, X: 2132, Y: 1080, Scale: 1, CurrentMode: &full, Modes: []wlroutput.OutputMode{full},
+	})
+	require.NoError(t, m.save(m.heads(out.GetState())))
+	before := out.GetState()
+
+	for _, off := range []func() error{
+		func() error { return m.SetOutput("eDP-1", Off) },
+		func() error { return m.Set(External) },
+	} {
+		require.NoError(t, off())
+		assert.Equal(t, External, m.GetState().Mode)
+		assert.False(t, out.get("eDP-1").Enabled)
+		assert.True(t, out.get("PHONE").Enabled)
+		assert.True(t, tidy(headsOf(out.GetState())))
+
+		// Back on, everything is where it was.
+		require.NoError(t, m.SetOutput("eDP-1", Extend))
+		assert.Equal(t, before, out.GetState())
+	}
+
+	// The other way round: an output that is off stays off, and the last one on
+	// can't go off.
+	require.NoError(t, m.SetOutput("PHONE", Off))
+	require.NoError(t, m.SetOutput("eDP-1", Off))
+	assert.Error(t, m.SetOutput("HDMI-A-1", Off))
+	require.NoError(t, m.SetOutput("eDP-1", Extend))
+	assert.False(t, out.get("PHONE").Enabled)
+
+	// A mirror extends instead.
+	require.NoError(t, m.SetOutput("HDMI-A-1", Mirror))
+	require.NoError(t, m.SetOutput("eDP-1", Off))
+	assert.Empty(t, m.mirrors.Targets())
+
+	// The only output on goes away, another is connected but off.
+	require.NoError(t, m.SetOutput("PHONE", Extend))
+	require.NoError(t, m.SetOutput("HDMI-A-1", Off))
+	m.settledSet, m.panelOff = "other", true
+	out.state.Outputs = out.state.Outputs[:2]
+	m.settle()
+	assert.True(t, out.get("eDP-1").Enabled)
 }
