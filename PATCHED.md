@@ -141,7 +141,12 @@ Shell side: `Services/DisplayModeService.qml`, the dialog
 (`dms ipc call displayMode toggle`, also `set`, `status` and `toggleMirror`),
 the "Display Mode" Control Center tile and a Mode card in Settings > Display,
 which hides DMS display profiles and doesn't apply them. The dialog also
-chooses which workspaces live on the external display.
+chooses which workspaces live on the external display, sets each display to
+extend, mirror or off, and places them with the monitor canvas from Settings
+(`displaymode.setOutput` and `displaymode.setPosition`).
+
+labwc doesn't report the focused screen, so popups open on the laptop screen,
+else on a real monitor (`CompositorService.mainScreen`).
 
 ## henn/portal-filechooser
 
