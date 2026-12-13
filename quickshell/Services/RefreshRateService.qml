@@ -110,6 +110,11 @@ Singleton {
         }
     }
 
+    function announceRefreshChange(applied, context) {
+        log.info("Updated display refresh rate: ", applied.join(", "), " (", context, ")");
+        ToastService.showInfo(I18n.tr("Refresh rate: %1").arg(applied.join(", ")), context === "battery" ? I18n.tr("On battery") : context === "AC" ? I18n.tr("Plugged in") : "");
+    }
+
     function syncRefreshRates(isPluggedIn, reason) {
         if (!SettingsData.lowerDisplayRefreshRateOnBattery) {
             if (reason === "setting-change")
@@ -228,7 +233,7 @@ Singleton {
                 applied.push(name + " " + (OutputModel.modeRefresh(target.mode) / 1000).toFixed(0) + "Hz (" + target.source + ")");
             }
             if (applied.length > 0)
-                log.info("Updated display refresh rate: ", applied.join(", "), " (", context, ")");
+                announceRefreshChange(applied, context);
             return;
         }
 
@@ -260,7 +265,7 @@ Singleton {
         }
 
         if (applied.length > 0) {
-            log.info("Updated display refresh rate: ", applied.join(", "), " (", context, ")");
+            announceRefreshChange(applied, context);
             applyWlrModeOverrides(modeOverrides, success => {
                 if (!success)
                     return;
@@ -297,7 +302,7 @@ Singleton {
                 applied.push(name + " " + (currentRefresh / 1000).toFixed(0) + "\u2192" + (OutputModel.modeRefresh(target) / 1000).toFixed(0) + "Hz");
             }
             if (applied.length > 0)
-                log.info("Updated display refresh rate: ", applied.join(", "), " (battery)");
+                announceRefreshChange(applied, "battery");
             return;
         }
 
@@ -332,7 +337,7 @@ Singleton {
         }
 
         if (applied.length > 0) {
-            log.info("Updated display refresh rate: ", applied.join(", "), " (battery)");
+            announceRefreshChange(applied, "battery");
             applyWlrModeOverrides(modeOverrides);
         }
     }
