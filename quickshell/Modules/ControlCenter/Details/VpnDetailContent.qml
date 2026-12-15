@@ -30,12 +30,27 @@ Item {
         DButton {
             anchors.verticalCenter: parent.verticalCenter
             buttonHeight: Theme.buttonHeightXS
-            iconName: VPNService.importing ? "sync" : "add"
+            iconName: VPNService.importing ? "sync" : "upload_file"
             iconSize: Theme.iconSizeSmall
             text: I18n.tr("Import", "verb, button that imports a vpn profile file")
             variant: "tonal"
             enabled: !VPNService.importing
             onClicked: importBrowser.open()
+        }
+
+        DActionButton {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: DMSNetworkService.vpnAvailable && NetworkService.connectionEditorSupported
+            buttonSize: CcMetrics.headerActionSize
+            iconSize: CcMetrics.headerActionIconSize
+            iconName: "add"
+            iconColor: Theme.surfaceText
+            Accessible.name: I18n.tr("Add connection", "settings page title while creating a new network connection profile")
+            onClicked: {
+                root.closeHost();
+                SettingsUiState.selectConnection("", I18n.tr("Add connection", "settings page title while creating a new network connection profile"), "wireguard");
+                PopoutService.openSettingsWithTab("network_connection");
+            }
         }
 
         CcSettingsButton {
