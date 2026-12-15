@@ -633,6 +633,16 @@ Item {
     }
 
     IpcHandler {
+        function toggle(): string {
+            if (!CompositorService.isLabwc)
+                return "touchpad toggle is only implemented for labwc";
+            return LabwcService.toggleTouchpad();
+        }
+
+        target: "touchpad"
+    }
+
+    IpcHandler {
         function list(): string {
             return MprisController.availablePlayers.map(p => p.identity).join("\n");
         }

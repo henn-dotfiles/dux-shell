@@ -6,11 +6,13 @@ IconOSD {
     id: root
 
     osdKind: "touchpad"
-    iconName: NiriService.touchpadEnabled ? "touchpad_mouse" : "touchpad_mouse_off"
-    iconColor: NiriService.touchpadEnabled ? Theme.primary : Theme.outline
+    readonly property var touchpadSource: CompositorService.isLabwc ? LabwcService : NiriService
+
+    iconName: touchpadSource.touchpadEnabled ? "touchpad_mouse" : "touchpad_mouse_off"
+    iconColor: touchpadSource.touchpadEnabled ? Theme.primary : Theme.outline
 
     Connections {
-        target: NiriService
+        target: root.touchpadSource
 
         function onTouchpadToggled() {
             root.show();
