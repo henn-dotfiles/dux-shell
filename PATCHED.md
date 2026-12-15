@@ -224,3 +224,10 @@ only the close button: `PluginDetailShell` didn't forward the content's
 `headerActions` to the header. It does now. The VPN detail also gets a `+`
 button that opens Settings on a new WireGuard connection, and Import uses the
 `upload_file` icon so the two don't look alike.
+
+## henn/touchpad-toggle
+
+labwc has no action to switch the touchpad off, and the touchpad OSD only
+worked on niri. `dms ipc call touchpad toggle` flips the kernel's `inhibited`
+switch of every touchpad and shows the touchpad OSD. A udev rule must make
+`/sys/class/input/input*/inhibited` writable for the user.
