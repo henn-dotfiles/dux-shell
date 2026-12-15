@@ -216,3 +216,11 @@ icon URLs so they reload. An app that itself sends no icon isn't covered.
 `dms doctor` warned about a "pre-1.6 greeter wrapper script" whenever greetd's
 command was any script. The old wrapper was itself named `dms-greeter`, so
 only a script with that name gets the warning now.
+
+## henn/vpn-add-button
+
+Control Center details of built-in widgets (VPN, Printers, Tailscale) showed
+only the close button: `PluginDetailShell` didn't forward the content's
+`headerActions` to the header. It does now. The VPN detail also gets a `+`
+button that opens Settings on a new WireGuard connection, and Import uses the
+`upload_file` icon so the two don't look alike.
