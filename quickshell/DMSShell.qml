@@ -1435,7 +1435,7 @@ Item {
                 }
 
                 Variants {
-                    model: (SettingsData.osdTouchpadEnabled && CompositorService.isNiri) ? root.legacySystemLevelOsdScreens : []
+                    model: (SettingsData.osdTouchpadEnabled && (CompositorService.isNiri || CompositorService.isLabwc)) ? root.legacySystemLevelOsdScreens : []
 
                     delegate: TouchpadOSD {}
                 }
