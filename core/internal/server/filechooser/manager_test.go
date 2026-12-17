@@ -7,7 +7,7 @@ import "testing"
 func TestUnsubscribeKeepsPendingDuringResubscribe(t *testing.T) {
 	m := &Manager{}
 	ch := make(chan result, 1)
-	m.pending.Store("1", ch)
+	m.pending.Store("1", pendingRequest{ch: ch})
 
 	m.Subscribe("old")
 	m.Unsubscribe("old")
@@ -20,5 +20,21 @@ func TestUnsubscribeKeepsPendingDuringResubscribe(t *testing.T) {
 	}
 	if !m.Respond("1", []string{"/tmp/a"}, true) {
 		t.Fatal("pending request lost")
+	}
+}
+
+// A request that arrives while the shell is re-dialing reaches it once it
+// subscribes again.
+func TestSubscribeReplaysPending(t *testing.T) {
+	m := &Manager{}
+	m.pending.Store("7", pendingRequest{req: Request{ID: "7"}, ch: make(chan result, 1)})
+
+	select {
+	case req := <-m.Subscribe("shell"):
+		if req.ID != "7" {
+			t.Fatalf("replayed %q, want 7", req.ID)
+		}
+	default:
+		t.Fatal("pending request not replayed")
 	}
 }

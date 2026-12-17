@@ -25,7 +25,6 @@ const (
 
 	responseSuccess   uint32 = 0
 	responseCancelled uint32 = 1
-	responseOther     uint32 = 2
 
 	// The shell re-dials its subscription whenever its service list changes
 	// (opening the picker adds "files"), so a drop is not yet a shell exit.
@@ -37,10 +36,15 @@ type result struct {
 	accepted bool
 }
 
+type pendingRequest struct {
+	req Request
+	ch  chan result
+}
+
 type Manager struct {
 	conn        *dbus.Conn
 	subscribers syncmap.Map[string, chan Request]
-	pending     syncmap.Map[string, chan result]
+	pending     syncmap.Map[string, pendingRequest]
 	nextID      atomic.Uint64
 	closeOnce   sync.Once
 }
@@ -73,6 +77,15 @@ func NewManager() (*Manager, error) {
 func (m *Manager) Subscribe(id string) chan Request {
 	ch := make(chan Request, 16)
 	m.subscribers.Store(id, ch)
+	// Replay open requests: one may have arrived while no shell was
+	// subscribed. The shell skips ids it already shows.
+	m.pending.Range(func(_ string, p pendingRequest) bool {
+		select {
+		case ch <- p.req:
+		default:
+		}
+		return true
+	})
 	return ch
 }
 
@@ -80,6 +93,12 @@ func (m *Manager) Unsubscribe(id string) {
 	if ch, ok := m.subscribers.LoadAndDelete(id); ok {
 		close(ch)
 	}
+	m.cancelIfNoShell()
+}
+
+// cancelIfNoShell cancels all pending requests unless a shell subscribes
+// within resubscribeGrace.
+func (m *Manager) cancelIfNoShell() {
 	if m.hasSubscribers() {
 		return
 	}
@@ -93,11 +112,11 @@ func (m *Manager) Unsubscribe(id string) {
 // Respond settles a pending request. It reports false when the id is unknown,
 // for example because the portal already closed the request.
 func (m *Manager) Respond(id string, paths []string, accepted bool) bool {
-	ch, ok := m.pending.LoadAndDelete(id)
+	p, ok := m.pending.LoadAndDelete(id)
 	if !ok {
 		return false
 	}
-	ch <- result{paths: paths, accepted: accepted}
+	p.ch <- result{paths: paths, accepted: accepted}
 	return true
 }
 
@@ -134,7 +153,7 @@ func (m *Manager) broadcast(req Request) {
 }
 
 func (m *Manager) cancelAll() {
-	m.pending.Range(func(id string, _ chan result) bool {
+	m.pending.Range(func(id string, _ pendingRequest) bool {
 		m.Respond(id, nil, false)
 		return true
 	})
@@ -143,14 +162,9 @@ func (m *Manager) cancelAll() {
 // run shows req in the shell and waits for the answer.
 func (m *Manager) run(handle dbus.ObjectPath, req Request) (uint32, map[string]dbus.Variant, *dbus.Error) {
 	empty := map[string]dbus.Variant{}
-	if !m.hasSubscribers() {
-		log.Warn("FileChooser: no shell connected, failing request")
-		return responseOther, empty, nil
-	}
-
 	req.ID = strconv.FormatUint(m.nextID.Add(1), 10)
 	ch := make(chan result, 1)
-	m.pending.Store(req.ID, ch)
+	m.pending.Store(req.ID, pendingRequest{req: req, ch: ch})
 
 	if err := m.conn.Export(&requestObject{m: m, id: req.ID}, handle, requestIface); err != nil {
 		log.Warnf("FileChooser: export request %s: %v", handle, err)
@@ -159,6 +173,8 @@ func (m *Manager) run(handle dbus.ObjectPath, req Request) (uint32, map[string]d
 	}
 
 	m.broadcast(req)
+	// Subscribe replays the request if the shell is only re-dialing.
+	m.cancelIfNoShell()
 	res := <-ch
 	if !res.accepted || len(res.paths) == 0 {
 		return responseCancelled, empty, nil

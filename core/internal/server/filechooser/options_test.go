@@ -86,7 +86,7 @@ func TestParseSaveOptions(t *testing.T) {
 func TestRespondSettlesOnce(t *testing.T) {
 	m := &Manager{}
 	ch := make(chan result, 1)
-	m.pending.Store("1", ch)
+	m.pending.Store("1", pendingRequest{ch: ch})
 	if !m.Respond("1", []string{"/a b"}, true) {
 		t.Fatal("first Respond failed")
 	}
