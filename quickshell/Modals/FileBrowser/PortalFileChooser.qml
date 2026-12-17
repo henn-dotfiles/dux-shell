@@ -61,6 +61,9 @@ Scope {
                 }
                 return;
             }
+            // The server replays open requests when the subscription re-dials.
+            if (root.current?.id === data.id || root.queue.some(request => request.id === data.id))
+                return;
             root.queue.push(data);
             root.showNext();
         }
