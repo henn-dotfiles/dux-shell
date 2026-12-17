@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/duxlabs-dev/dux-go/syncmap"
 	"github.com/duxlabs-dev/dux-shell/core/internal/log"
@@ -25,6 +26,10 @@ const (
 	responseSuccess   uint32 = 0
 	responseCancelled uint32 = 1
 	responseOther     uint32 = 2
+
+	// The shell re-dials its subscription whenever its service list changes
+	// (opening the picker adds "files"), so a drop is not yet a shell exit.
+	resubscribeGrace = 3 * time.Second
 )
 
 type result struct {
@@ -75,9 +80,14 @@ func (m *Manager) Unsubscribe(id string) {
 	if ch, ok := m.subscribers.LoadAndDelete(id); ok {
 		close(ch)
 	}
-	if !m.hasSubscribers() {
-		m.cancelAll()
+	if m.hasSubscribers() {
+		return
 	}
+	time.AfterFunc(resubscribeGrace, func() {
+		if !m.hasSubscribers() {
+			m.cancelAll()
+		}
+	})
 }
 
 // Respond settles a pending request. It reports false when the id is unknown,
